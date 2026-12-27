@@ -94,7 +94,7 @@ public:
     uint64_t trials() const { return trials_; }
 
 private:
-    enum class Role : uint8_t { Baseline, Canary, DeadProbe, Search, Grid };
+    enum class Role : uint8_t { Baseline, Canary, DeadProbe, DeadProof, Search, Grid };
     struct Pending {
         bool has = false;
         Role role = Role::Baseline;
@@ -105,6 +105,8 @@ private:
     bool plan();
     bool planBaseline();
     bool planDead();
+    void feedDeadProof(const TrialReport& rep);
+    void rebuildCurrent();
     bool planSearch();
     bool planGrid();
     bool planCanary();
@@ -135,7 +137,10 @@ private:
     uint64_t idCounter_ = 0, trials_ = 0, ticks_ = 0;
 
     std::vector<Click> clicks_;
-    std::vector<InputEvent> current_;           // the macro without the clicks found dead so far
+    std::vector<InputEvent> current_;           // the macro without the dead-click candidates so far
+    int currentFrom_ = 0;                       // ... which is in the baseline's state from this tick on
+    std::vector<size_t> candidates_;            // indices into clicks_ that passed the screening, not yet proven (in click order)
+    bool proofRetried_ = false;
     size_t deadIdx_ = 0;
     std::unique_ptr<DeadProbe> probe_;
     std::set<uint32_t> deadSeqs_;

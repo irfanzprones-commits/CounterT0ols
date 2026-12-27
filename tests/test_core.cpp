@@ -2439,3 +2439,27 @@ TEST(trails_svg_is_one_picture_with_both_paths_the_marks_and_the_legend) {
     CHECK(longest > 3000);                                                       // a whole trail, not the first 512 characters
     CHECK(trailsSvg(TrailModel{}).empty());                                      // no trails, no picture
 }
+
+TEST(precision_meter_equals_the_sum_over_every_window) {
+    const int ticks = 14400;
+    PrecisionMeter m;
+    std::vector<double> all;
+    CHECK(m.value(ticks) == 0.0);
+    for (int i = 0; i < 300; i++) {
+        all.push_back(i % 7 == 0 ? 2.25 : double(1 + i % 13));
+        m.add(all.back());
+        if (i % 37) continue;
+        // the defining equation, window by window: just below the answer the target probability is not reached, just above it is
+        const double v = m.value(ticks);
+        const double goal = std::log(std::min(1.0, double(ticks) / kTps / 86400.0));
+        auto logP = [&](double L) {
+            double s = 0;
+            for (double n : all) s += std::log(std::max(std::erf(0.5 * (n / kTps) * L / std::sqrt(2.0)), 1e-300));
+            return s;
+        };
+        CHECK(logP(v * (1 - 1e-6)) < goal);
+        CHECK(logP(v * (1 + 1e-6)) >= goal);
+    }
+    m.clear();
+    CHECK(m.value(ticks) == 0.0);
+}

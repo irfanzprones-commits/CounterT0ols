@@ -1,5 +1,7 @@
 // Replay buckets, rings and the precision readout (Part 9).
 #pragma once
+#include <utility>
+
 #include "Model.hpp"
 
 namespace gdfwr {
@@ -67,6 +69,17 @@ std::string ringPitchKey(ReplayBucket b);
 double rawPrecision24h(const std::vector<int>& windows, int levelTicks);
 // Same model with the continuous widths (ticks), which is what NaN GD's counts are. With whole-tick runs the width is the integer count.
 double rawPrecision24h(const std::vector<double>& widths, int levelTicks);
+
+// The same number for a list that grows one window at a time (the replay HUD). Equal widths are kept as one entry with a count, so the cost of value() depends
+// on how many DIFFERENT widths there are (about 100 whole-tick ones at most), not on how many windows have been counted.
+class PrecisionMeter {
+public:
+    void clear() { m_widths.clear(); }
+    void add(double width);
+    double value(int levelTicks) const;
+private:
+    std::vector<std::pair<double, int>> m_widths;   // ascending by width: {width, how often}
+};
 std::string formatPrecision(double v);
 
 }  // namespace gdfwr

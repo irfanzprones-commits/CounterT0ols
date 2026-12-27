@@ -256,3 +256,103 @@ TEST(practice_start_canaries_go_through_the_snapshot_and_catch_a_leak) {
     CHECK(canaries >= 3);                                          // the verify run and two canaries
     CHECK_EQ(fast.store.abortCode, std::string("DESYNC_DURING_ANALYSIS"));
 }
+
+// ---- reliability: one bad moment must not switch the checkpoints off, and dead clicks must not either -------------------------------------------
+namespace {
+// Jumps over spikes, 400 ticks apart; with `dead`, a mid-air click behind every jump that changes nothing.
+struct ManyJumps { toy::Level lvl; std::vector<InputEvent> in; };
+ManyJumps manyJumps(int n, bool dead) {
+    ManyJumps m;
+    uint32_t q = 0;
+    for (int i = 0; i < n; i++) {
+        const int t = 400 * i + 390;
+        m.lvl.spikes.push_back({t + 10, 2, 30});
+        m.in.push_back(press(t, q++));
+        m.in.push_back(release(t + 2, q++));
+        if (dead) { m.in.push_back(press(t + 6, q++)); m.in.push_back(release(t + 8, q++)); }
+    }
+    m.lvl.endX = 400 * n + 600;
+    return m;
+}
+}  // namespace
+
+TEST(practice_a_capture_run_that_goes_wrong_once_is_made_again) {
+    const auto in = fourJumps();
+    toy::Game g = game();
+    int captures = 0;
+    g.tamper = [&captures](TrialReport& r, const TrialRequest& rq, long long) {
+        if (!rq.captureTicks.empty() && ++captures == 1) { r.end = Termination::Invalid; r.invalidWhy = "one inexact step"; }
+    };
+    const Out full = analyze(game(), in, 0, false);
+    const Out fast = analyze(g, in, 0, true);
+    CHECK_EQ(captures, 2);
+    CHECK_MSG(fast.active, fast.why);
+    CHECK_EQ(fast.passed, 3);
+    sameWindows(full.store, fast.store);
+}
+
+TEST(practice_a_capture_that_never_works_is_given_up_with_the_reason) {
+    const auto in = fourJumps();
+    toy::Game g = game();
+    g.canSnapshot = false;
+    const Out fast = analyze(g, in, 0, true);
+    CHECK(!fast.active);
+    CHECK_MSG(fast.why.find("3 times") != std::string::npos, fast.why);
+}
+
+TEST(practice_a_check_run_that_cannot_be_used_is_tried_again) {
+    const auto in = fourJumps();
+    toy::Game g = game();
+    int checks = 0;
+    g.tamper = [&checks](TrialReport& r, const TrialRequest& rq, long long) {
+        if (rq.startTick > 0 && rq.wantTrace && ++checks == 1) { r.end = Termination::Invalid; r.invalidWhy = "the checkpoint could not be loaded"; }
+    };
+    const Out fast = analyze(g, in, 0, true);
+    CHECK_MSG(fast.active, fast.why);
+    CHECK_EQ(fast.passed, 3);
+}
+
+TEST(practice_a_bad_stretch_at_the_start_does_not_switch_all_checkpoints_off) {
+    const ManyJumps m = manyJumps(14, false);
+    toy::Game g = game(m.lvl);
+    g.tamper = [](TrialReport& r, const TrialRequest& rq, long long) {
+        if (rq.startTick > 0 && rq.startTick < 2400 && rq.wantTrace && !r.hashes.empty()) r.hashes.back() ^= 1;
+    };
+    const Out full = analyze(game(m.lvl), m.in, 0, false);
+    const Out fast = analyze(g, m.in, 0, true);
+    CHECK_MSG(fast.active, fast.why);
+    CHECK(fast.passed >= 5);
+    sameWindows(full.store, fast.store);
+}
+
+TEST(practice_checkpoints_keep_working_behind_dead_clicks) {
+    const ManyJumps m = manyJumps(20, true);
+    const Out full = analyze(game(m.lvl), m.in, 0, false);
+    const Out fast = analyze(game(m.lvl), m.in, 0, true);
+    CHECK_MSG(fast.active, fast.why);
+    CHECK_EQ(full.store.count(Status::Dead), 40);
+    sameWindows(full.store, fast.store);
+    CHECK_MSG(double(fast.ticks) < 0.6 * double(full.ticks), std::to_string(fast.ticks) + " vs " + std::to_string(full.ticks));
+}
+
+TEST(dead_clicks_are_proven_by_one_run_and_a_false_candidate_is_thrown_out) {
+    const ManyJumps m = manyJumps(5, true);
+    const Out honest = analyze(game(m.lvl), m.in, 0, false);
+    CHECK_EQ(honest.store.count(Status::Dead), 10);
+    // the run without the candidates shows a difference behind the third dead click that its short screening run did not reach
+    toy::Game g = game(m.lvl);
+    int proofs = 0;
+    g.tamper = [&proofs](TrialReport& r, const TrialRequest& rq, long long) {
+        if (rq.tag.rfind("dead clicks, proof", 0) != 0) return;
+        proofs++;
+        bool thirdIsOut = true;
+        for (const auto& e : *rq.inputs) if (e.tick == 1196) thirdIsOut = false;
+        if (thirdIsOut) r.hashes[1300] ^= 1;
+    };
+    const Out out = analyze(g, m.in, 0, false);
+    CHECK(out.store.complete);
+    CHECK_EQ(proofs, 2);
+    CHECK_EQ(out.store.count(Status::Dead), 8);
+    for (const auto& r : out.store.records)
+        if (r.tick == 1196 || r.tick == 1198) CHECK(r.status != Status::Dead);
+}

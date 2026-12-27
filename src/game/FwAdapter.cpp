@@ -77,8 +77,17 @@ gdfwr::fw::EnvironmentInfo RealEngineSimulator::environment() {
 
 // v0.4.17: a checkpoint can stand in for the start of the level only where nothing has to happen at a restart that a Practice Mode reset would not do.
 bool RealEngineSimulator::canSnapshot() const {
+    return m_pl && m_pl->m_isPracticeMode && snapshotBlocker().empty();
+}
+
+std::string RealEngineSimulator::snapshotBlocker() const {
     auto const& S = State::get();
-    return m_pl && m_pl->m_isPracticeMode && m_pl->m_checkpointArray && !framed() && S.cfg.warmup == 0 && !S.cfg.rebuildSections && S.cfg.preAdvance == 0 && S.cfg.frameClock == 0;
+    if (!m_pl || !m_pl->m_checkpointArray) return "the level has no checkpoint list";
+    if (!m_pl->m_isPracticeMode && !S.practiceForced) return "Practice Mode is off in the silent replay";
+    if (framed()) return "the silent replay runs in the display frames of the real playback, where a checkpoint cannot stand in for the start";
+    if (S.cfg.warmup != 0 || S.cfg.rebuildSections || S.cfg.preAdvance != 0 || S.cfg.frameClock != 0)
+        return "this level uses a special silent set-up (setting \"silent-use-adopted\") that a checkpoint cannot reproduce";
+    return {};
 }
 
 bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
@@ -90,6 +99,8 @@ bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
     S.simCalls = SimCallStats{};
     // exactly what the old silent run did to start from the level start
     m_pl->removeAllCheckpoints();
+    // the analysis asked for Practice Mode when it began; make sure it still is on before a snapshot is made or loaded
+    if (S.practiceForced && (!rq.captureTicks.empty() || rq.startTick > 0)) applySilentPractice(m_pl);
     if (!rq.captureTicks.empty()) m_snaps.clear();
     if (rq.startTick > 0) {
         auto it = m_snaps.find(rq.startTick);
@@ -311,7 +322,9 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             rep.physHashes.push_back(ft ? ft->physHash : physicsHash(m_pl));
         }
         if (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick && size_t(t) < rq.baselineHashes->size()) {
-            if (h == (*rq.baselineHashes)[size_t(t)]) { if (++A.equalRun == 1) A.equalStart = t; } else A.equalRun = 0;
+            if (h == (*rq.baselineHashes)[size_t(t)]) { if (++A.equalRun == 1) A.equalStart = t; }
+            else if (rq.stopAtMismatch) { rep.end = Termination::Horizon; return finish(rq); }
+            else A.equalRun = 0;
             if (A.equalRun >= rq.rejoinTicks) { rep.end = Termination::Rejoined; rep.rejoinStart = A.equalStart; return finish(rq); }
         }
 

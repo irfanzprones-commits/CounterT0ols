@@ -25,7 +25,11 @@ inline constexpr int kPracticeMaxSnapshots = 100;   // about one for every 1% of
 inline constexpr int kPracticeMinSpacing = 120;     // ticks between two of them at least (half a second)
 inline constexpr int kPracticeSpotChecks = 4;       // changed runs compared both ways at the start ...
 inline constexpr int kPracticeSpotEvery = 8;        // ... and one more for every this many further snapshots that pass
-inline constexpr int kPracticeMaxFails = 4;         // after this many failed snapshots in a row no further one is tried
+inline constexpr int kPracticeMaxFails = 4;         // after this many failed snapshots in a row, the next one tried is ...
+inline constexpr int kPracticeRetryGap = 960;       // ... this many ticks (4 s) past the latest failed one: a bad stretch of a level does not end them all
+inline constexpr int kPracticeGiveUpFails = 12;     // this many failures and not one pass: all snapshots are off
+inline constexpr int kPracticeCaptureTries = 3;     // how often the run that makes the snapshots is tried
+inline constexpr int kPracticeLoadTries = 2;        // how often a snapshot whose check run could not be USED (not: differed) is tried
 
 // The first input at or after `tick` (inputs are in tick order); inputs.size() = none.
 size_t firstInputAtOrAfter(const std::vector<InputEvent>& inputs, int tick);
@@ -57,7 +61,7 @@ public:
 private:
     enum class Phase : uint8_t { Capture, Active, Off };
     enum class Check : uint8_t { Untested, Passed, Failed };
-    struct Snap { int tick = 0; Check check = Check::Untested; };
+    struct Snap { int tick = 0; Check check = Check::Untested; int unusable = 0; };
     TrialRequest wholeRun() const;                                // the unchanged macro, to the end, with a full trace
     void off(std::string why);
     void splice(TrialReport& r, const TrialRequest& rq, int start) const;   // fills in the part before `start` from the baseline
@@ -75,6 +79,7 @@ private:
     int hardLimit_ = INT_MAX;
     int checksLeft_ = 0;
     int passed_ = 0, failed_ = 0, failsInRow_ = 0, lastStart_ = -1;
+    int latestFailedTick_ = 0, captureTries_ = 0;
     uint64_t used_ = 0, ids_ = 0, canaries_ = 0;
     uint64_t prepId_ = 0;                                         // id of the capture / verify run in flight (0 = none)
     struct Job { bool live = false, checking = false; int snap = -1; uint64_t outer = 0, fastId = 0, fullId = 0; TrialReport fast; } job_;

@@ -59,6 +59,13 @@ struct TrialRequest {
     int rejoinAfterTick = -1;
     int rejoinTicks = 60;
     const std::vector<uint64_t>* baselineHashes = nullptr;
+    // With the three fields above: stop (Termination::Horizon) at the FIRST tick >= rejoinAfterTick whose state hash is not the baseline's. For a caller that only
+    // accepts a run which is equal from rejoinAfterTick on, nothing after that tick can change the answer.
+    bool stopAtMismatch = false;
+    // A second input list that is known to reach the baseline's state from tick `equivalentFrom` on (the baseline without clicks that were found dead). A simulator may
+    // then start this run from a snapshot of the baseline at a tick >= equivalentFrom up to which `inputs` equals this list. nullptr = only the baseline's own list counts.
+    const std::vector<InputEvent>* equivalentInputs = nullptr;
+    int equivalentFrom = 0;
     // Report the PHYSICS hash (the state hash WITHOUT the held-button flags) at the start of every tick in [physFrom, physTo] that the run reaches.
     // Used to find out when a press first changes the player: by comparing a run with the same run without that click.
     int physFrom = -1, physTo = -1;
@@ -93,6 +100,8 @@ public:
     virtual ~ISimulator() = default;
     virtual EnvironmentInfo environment() = 0;
     virtual TrialReport runTrial(const TrialRequest& rq) = 0;
+    // Why no snapshot can be made or loaded in the present set-up, in words (empty = nothing is known against it).
+    virtual std::string snapshotBlocker() const { return {}; }
 };
 
 }  // namespace gdfwr::fw

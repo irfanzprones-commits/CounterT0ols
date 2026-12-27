@@ -1,4 +1,8 @@
-# Unreleased - macro import
+# 0.5.6-alpha.1 - checkpoint, counter and dead-click fixes; macro import
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **Automatic checkpoints.** One failed or unusable run no longer switches them off: the run that makes them is tried up to 3 times, an unusable check run twice, and after 4 failures in a row later parts of the level are still tried. The result says what blocks them.
+- **Replay counter.** The precision readout no longer gets slower with every counted window. Same numbers.
+- **Dead clicks.** Checkpoints are used behind dead clicks too, each screening run stops at the first difference, and all candidates are proven together in one run from 0%.
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **Converter.** Import and Export now also handle frame macros of ReplayBot, zBot, xBot, KD-BOT, yBot, Rush, Mega Hack, TASbot, Echo, Universal and plain text (ported from matcool's gd-macro-converter, MIT). Export asks for the format. x-position macros are refused. Tested only on files this code writes itself, not on files from the real bots.
 - **GDR2 fixed.** Real .gdr2 files were refused and exported ones used a wrong layout. Export again anything exported before.

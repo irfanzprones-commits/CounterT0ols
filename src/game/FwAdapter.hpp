@@ -65,6 +65,9 @@ private:
     };
     bool startRun(gdfwr::fw::TrialRequest const& rq);   // false = the snapshot the request starts from could not be loaded
     bool canSnapshot() const;
+public:
+    std::string snapshotBlocker() const override;
+private:
     gdfwr::fw::TrialReport finish(gdfwr::fw::TrialRequest const& rq);
     void noteRoute(int tick, RouteSnapshot const& cur);
     void applyGameClock();   // v0.4.13

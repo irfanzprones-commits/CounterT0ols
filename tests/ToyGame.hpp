@@ -161,7 +161,9 @@ public:
                 rep.physHashes.push_back(hashPhys(A.s));
             }
             if (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick && size_t(t) < rq.baselineHashes->size()) {
-                if (h == (*rq.baselineHashes)[size_t(t)]) { if (++A.equal == 1) A.eqStart = t; } else A.equal = 0;
+                if (h == (*rq.baselineHashes)[size_t(t)]) { if (++A.equal == 1) A.eqStart = t; }
+                else if (rq.stopAtMismatch) { rep.end = Termination::Horizon; return done(rq); }
+                else A.equal = 0;
                 if (A.equal >= rq.rejoinTicks) { rep.end = Termination::Rejoined; rep.rejoinStart = A.eqStart; return done(rq); }
             }
             if (canSnapshot && std::find(rq.captureTicks.begin(), rq.captureTicks.end(), t) != rq.captureTicks.end()) { snaps_[t] = A.s; rep.capturedTicks.push_back(t); }

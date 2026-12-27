@@ -81,23 +81,38 @@ double rawPrecision24h(const std::vector<int>& windows, int levelTicks) {
     return rawPrecision24h(std::vector<double>(windows.begin(), windows.end()), levelTicks);
 }
 double rawPrecision24h(const std::vector<double>& windows, int levelTicks) {
-    if (windows.empty() || levelTicks <= 0) return 0;
+    PrecisionMeter m;
+    for (double n : windows) m.add(n);
+    return m.value(levelTicks);
+}
+
+void PrecisionMeter::add(double width) {
+    auto it = std::lower_bound(m_widths.begin(), m_widths.end(), width, [](const std::pair<double, int>& e, double w) { return e.first < w; });
+    if (it != m_widths.end() && it->first == width) it->second++;
+    else m_widths.insert(it, {width, 1});
+}
+
+double PrecisionMeter::value(int levelTicks) const {
+    if (m_widths.empty() || levelTicks <= 0) return 0;
     const double attempt = double(levelTicks) / kTps;       // seconds per attempt (assumption: a full run)
     const double target = std::min(1.0, attempt / 86400.0); // P(L*) so that attempt / P = 24 h
-    auto logP = [&](double L) {
+    const double goal = std::log(target);
+    auto reaches = [&](double L) {                          // log P(L) >= goal
         double s = 0;
-        for (double n : windows) {
-            double z = 0.5 * (n / kTps) * L;                 // s_i / sigma with sigma = 1 / L
+        for (auto const& [n, count] : m_widths) {
+            double z = 0.5 * (n / kTps) * L;                // s_i / sigma with sigma = 1 / L
             double p = std::erf(z / std::sqrt(2.0));
-            s += std::log(std::max(p, 1e-300));
+            s += count * std::log(std::max(p, 1e-300));
+            if (s < goal) return false;                     // every further term is <= 0
         }
-        return s;
+        return true;
     };
-    double lo = 1e-3, hi = 1e6, goal = std::log(target);
-    if (logP(hi) < goal) return hi;
-    for (int i = 0; i < 200; i++) {
+    double lo = 1e-3, hi = 1e6;
+    if (!reaches(hi)) return hi;
+    // about 45 halvings; the number is shown with two decimals
+    for (int i = 0; i < 100 && hi - lo > hi * 1e-12; i++) {
         double mid = std::sqrt(lo * hi);
-        (logP(mid) < goal ? lo : hi) = mid;
+        (reaches(mid) ? hi : lo) = mid;
     }
     return hi;
 }

@@ -284,16 +284,20 @@ bool ReplayHud::init(int levelTicks) {
     return true;
 }
 void ReplayHud::refreshText() {
-    for (int i = 0; i < gdfwr::kReplayBucketCount; i++) {
-        char b[48];
-        std::snprintf(b, sizeof b, "%s: %d", gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
-        m_lines[size_t(i)]->setString(b);
-        this->layoutLine(i);
-    }
+    for (int i = 0; i < gdfwr::kReplayBucketCount; i++) this->refreshLine(i);
+    this->refreshPrecision();
+}
+void ReplayHud::refreshLine(int i) {
+    char b[48];
+    std::snprintf(b, sizeof b, "%s: %d", gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
+    m_lines[size_t(i)]->setString(b);
+    this->layoutLine(i);
+}
+void ReplayHud::refreshPrecision() {
+    m_precisionDirty = false;
     if (!Mod::get()->getSettingValue<bool>("precision-readout")) { m_precision->setString(""); return; }
     // v0.5.5: the number alone. It is "Raw Precision (24h) in sigma/s"; PROVISIONAL model (Appendix A item 5), not confirmed yet.
-    double v = gdfwr::rawPrecision24h(m_windows, m_levelTicks);
-    m_precision->setString(gdfwr::formatPrecision(v).c_str());
+    m_precision->setString(gdfwr::formatPrecision(m_meter.value(m_levelTicks)).c_str());
 }
 void ReplayHud::onPitch(CCObject*) { openPitchPopup(); }
 // One line every 5.5 % of the height, from the top down.
@@ -306,8 +310,9 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     auto look = gdfwr::ringLook(ring);
     if (look.counted) {
         m_count[size_t(ring.bucket)]++;
-        m_windows.push_back(ring.width);
-        this->refreshText();
+        m_meter.add(ring.width);
+        this->refreshLine(int(ring.bucket));   // only this line changed
+        m_precisionDirty = true;
     }
     // v0.3.1: a release-insensitive action (the old grey "any") is not shown and makes no sound.
     if (!look.visible) return;
@@ -397,7 +402,7 @@ void ReplayHud::clear() {
 void ReplayHud::resetAll() {
     this->clear();
     m_count.fill(0);
-    m_windows.clear();
+    m_meter.clear();
     this->refreshText();
 }
 // No growing, no sudden end: full strength at once, a steady hold, then a slow fade (ringOpacity in core/Metrics).
@@ -412,6 +417,7 @@ void ReplayHud::update(float dt) {
     const double clock = pl->m_gameState.m_levelTime;
     if (m_clock >= 0.0 && clock + 0.001 < m_clock) this->resetAll();
     m_clock = clock;
+    if (m_precisionDirty) this->refreshPrecision();
     for (auto& r : m_rings) {
         r.age += dt;
         if (r.follow) this->placeRing(r);

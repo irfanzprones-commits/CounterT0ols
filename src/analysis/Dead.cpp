@@ -20,60 +20,49 @@ std::vector<InputEvent> withoutSeqs(const std::vector<InputEvent>& list, uint32_
     return v;
 }
 
-DeadProbe::DeadProbe(const BaselineRecord& base, std::vector<InputEvent> without, int firstChanged, int lastChanged, SearchOptions opt)
-    : base_(base), without_(std::move(without)), first_(firstChanged), last_(lastChanged), opt_(opt) {}
-
-JudgeContext DeadProbe::context() const {
-    JudgeContext cx;
-    cx.base = &base_;
-    cx.lastChangedTick = last_;
-    return cx;
-}
+DeadProbe::DeadProbe(const BaselineRecord& base, const std::vector<InputEvent>& current, int currentFrom, std::vector<InputEvent> without, int lastChanged, SearchOptions opt)
+    : base_(base), current_(current), currentFrom_(currentFrom), without_(std::move(without)), last_(lastChanged), opt_(opt) {}
 
 void DeadProbe::fillRequest(TrialRequest& rq) const {
     rq.inputs = &without_;
+    rq.equivalentInputs = &current_;
+    rq.equivalentFrom = currentFrom_;
     rq.startTick = 0;
     rq.hardLimitTick = opt_.hardLimitTick;
     rq.physFrom = rq.physTo = -1;
-    if (stage_ == Stage::Confirm) {
-        rq.toCompletion = true;
-        rq.horizonTick = INT_MAX;
-        rq.wantTrace = true;
-        rq.rejoinAfterTick = -1;
-        rq.baselineHashes = nullptr;
-        rq.tag = "dead click, run to the end";
-    } else {
-        rq.toCompletion = false;
-        rq.wantTrace = false;
-        rq.horizonTick = int(std::min<long long>((long long)last_ + opt_.screenHorizon, opt_.hardLimitTick));
-        rq.rejoinAfterTick = last_ + 1;
-        rq.rejoinTicks = opt_.rejoinTicks;
-        rq.baselineHashes = &base_.hashes;
-        rq.tag = "dead click, screening";
-    }
+    rq.toCompletion = false;
+    rq.wantTrace = false;
+    // exactly `rejoinTicks` ticks after the click: a candidate is equal on all of them, anything else is told at its first different tick
+    rq.horizonTick = int(std::min<long long>((long long)last_ + opt_.rejoinTicks, opt_.hardLimitTick));
+    rq.rejoinAfterTick = last_ + 1;
+    rq.rejoinTicks = opt_.rejoinTicks;
+    rq.baselineHashes = &base_.hashes;
+    rq.stopAtMismatch = true;
+    rq.tag = "dead click, screening";
 }
 
 void DeadProbe::feed(const TrialReport& rep) {
-    trials_++;
-    if (stage_ == Stage::Screen) {
-        const Outcome o = judge(context(), rep);
-        if (o.verdict == Verdict::Pass && o.proof == PassProof::Rejoined) { stage_ = Stage::Confirm; return; }
-        stage_ = Stage::Done;
-        dead_ = false;
-        note_ = o.verdict == Verdict::Pass ? "the run without the click did not return to the baseline's state" : std::string("without the click: ") + verdictName(o.verdict);
-        return;
+    JudgeContext cx;
+    cx.base = &base_;
+    cx.lastChangedTick = last_;
+    const Outcome o = judge(cx, rep);
+    done_ = true;
+    candidate_ = o.verdict == Verdict::Pass && o.proof == PassProof::Rejoined && rep.rejoinStart == last_ + 1;
+}
+
+RemovalCheck checkRemoval(const BaselineRecord& base, const std::vector<Removed>& removed, const TrialReport& rep) {
+    RemovalCheck c;
+    // the hashes first: they say where a run that went wrong did so, however it ended
+    size_t k = 0;
+    int insideUntil = -1;   // the last tick of the removed clicks that have begun before t
+    for (size_t t = 0; t < std::min(rep.hashes.size(), base.hashes.size()); t++) {
+        while (k < removed.size() && removed[k].first < int(t)) insideUntil = std::max(insideUntil, removed[k++].last);
+        if (int(t) <= insideUntil) continue;
+        if (rep.hashes[t] != base.hashes[t]) { c.mismatchTick = int(t); return c; }
     }
-    // Stage::Confirm: a complete trace, compared tick for tick with the baseline from the first tick after the last removed input
-    stage_ = Stage::Done;
-    dead_ = false;
-    if (rep.end != Termination::LevelEnd) { note_ = std::string("the run without the click ended with ") + terminationName(rep.end); return; }
-    if (rep.endTick != base_.endTick) { note_ = "the level ended at a different tick without the click"; return; }
-    if (!compareRoutes(base_.route, rep.route, RouteCheck::Complete).equal) { note_ = "the route is different without the click"; return; }
-    if (rep.hashes.size() != base_.hashes.size()) { note_ = "the trace has a different length"; return; }
-    for (size_t t = size_t(std::max(0, last_ + 1)); t < rep.hashes.size(); t++)
-        if (rep.hashes[t] != base_.hashes[t]) { note_ = "the state differs at tick " + std::to_string(t) + " without the click"; return; }
-    dead_ = true;
-    note_ = "removing the click changes nothing after tick " + std::to_string(last_);
+    c.ok = rep.end == Termination::LevelEnd && rep.endTick == base.endTick && rep.hashes.size() == base.hashes.size() &&
+           compareRoutes(base.route, rep.route, RouteCheck::Complete).equal;
+    return c;
 }
 
 }  // namespace gdfwr::fw

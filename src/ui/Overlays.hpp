@@ -82,7 +82,10 @@ private:
     std::array<int, gdfwr::kReplayBucketCount> m_count{};
     std::vector<Ring> m_rings;
     float m_hold = gdfwr::kRingHoldDefault, m_fade = gdfwr::kRingFadeDefault;
-    std::vector<double> m_windows;   // continuous widths (ticks) of the counted actions
+    void refreshLine(int i);         // one counter line
+    void refreshPrecision();
+    gdfwr::PrecisionMeter m_meter;   // the continuous widths (ticks) of the counted actions
+    bool m_precisionDirty = false;   // computed once per frame in update(), not once per action
     cocos2d::CCLabelBMFont* m_precision = nullptr;
     int m_levelTicks = 0;
     PlayLayer* m_pl = nullptr;

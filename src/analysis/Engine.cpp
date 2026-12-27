@@ -151,15 +151,28 @@ bool Engine::planDead() {
     if (!opt_.pruneDead) { startSearchPhase(); return false; }
     if (!probe_) {
         while (deadIdx_ < clicks_.size() && !inRange(clicks_[deadIdx_].press)) deadIdx_++;
-        if (deadIdx_ >= clicks_.size()) { startSearchPhase(); return false; }
+        if (deadIdx_ >= clicks_.size()) {
+            if (candidates_.empty()) { startSearchPhase(); return false; }
+            // the proof: the macro without ALL candidates, from 0% to the end of the level
+            pending_.rq = TrialRequest{};
+            pending_.rq.id = nextId();
+            pending_.rq.inputs = &current_;
+            pending_.rq.fromLevelStart = true;   // never from a snapshot: this run is what the verdicts rest on
+            pending_.rq.toCompletion = true;
+            pending_.rq.wantTrace = true;
+            pending_.rq.hardLimitTick = opt_.search.hardLimitTick;
+            pending_.rq.tag = "dead clicks, proof of " + std::to_string(candidates_.size()) + " together";
+            pending_.role = Role::DeadProof;
+            pending_.has = true;
+            return true;
+        }
         const Click& c = clicks_[deadIdx_];
         const uint32_t pseq = inputs_[c.press].seq;
         const uint32_t rseq = c.release == kNoInput ? pseq : inputs_[c.release].seq;
-        const int first = inputs_[c.press].tick;
-        const int last = c.release == kNoInput ? first : inputs_[c.release].tick;
-        pending_.rq = TrialRequest{};
-        probe_ = std::make_unique<DeadProbe>(*baseline_, withoutSeqs(current_, pseq, rseq), first, last, opt_.search);
+        const int last = c.release == kNoInput ? inputs_[c.press].tick : inputs_[c.release].tick;
+        probe_ = std::make_unique<DeadProbe>(*baseline_, current_, currentFrom_, withoutSeqs(current_, pseq, rseq), last, opt_.search);
     }
+    pending_.rq = TrialRequest{};
     probe_->fillRequest(pending_.rq);
     pending_.rq.id = nextId();
     pending_.role = Role::DeadProbe;
@@ -168,6 +181,50 @@ bool Engine::planDead() {
 }
 
 void Engine::startSearchPhase() { phase_ = Phase::Search; }
+
+void Engine::rebuildCurrent() {
+    std::set<uint32_t> gone;
+    currentFrom_ = 0;
+    for (size_t k : candidates_) {
+        const Click& c = clicks_[k];
+        gone.insert(inputs_[c.press].seq);
+        if (c.release != kNoInput) gone.insert(inputs_[c.release].seq);
+        currentFrom_ = std::max(currentFrom_, inputs_[c.release == kNoInput ? c.press : c.release].tick + 1);
+    }
+    current_.clear();
+    for (const auto& e : inputs_) if (!gone.count(e.seq)) current_.push_back(e);
+}
+
+void Engine::feedDeadProof(const TrialReport& rep) {
+    std::vector<Removed> removed;
+    for (size_t k : candidates_) {
+        const Click& c = clicks_[k];
+        removed.push_back({inputs_[c.press].tick, inputs_[c.release == kNoInput ? c.press : c.release].tick});
+    }
+    const RemovalCheck check = checkRemoval(*baseline_, removed, rep);
+    if (check.ok) {
+        for (size_t i = 0; i < candidates_.size(); i++) {
+            const Click& c = clicks_[candidates_[i]];
+            const uint32_t pseq = inputs_[c.press].seq;
+            deadSeqs_.insert(pseq);
+            if (c.release != kNoInput) deadSeqs_.insert(inputs_[c.release].seq);
+            deadNote_[pseq] = "removing the click changes nothing after tick " + std::to_string(removed[i].last);
+        }
+        candidates_.clear();
+        startSearchPhase();
+        return;
+    }
+    if (rep.end == Termination::Invalid && check.mismatchTick < 0 && !proofRetried_) { proofRetried_ = true; return; }   // says nothing: the same run once more
+    proofRetried_ = false;
+    // One of the candidates is not dead: the last one that was over before the first difference (the last of all when no tick tells). It is measured like any
+    // click; the ones before it stay candidates, and the screening goes on behind it, without it. Nothing is dead until a proof passes.
+    size_t bad = candidates_.size() - 1;
+    if (check.mismatchTick >= 0)
+        while (bad > 0 && removed[bad].last >= check.mismatchTick) bad--;
+    deadIdx_ = candidates_[bad] + 1;
+    candidates_.resize(bad);
+    rebuildCurrent();
+}
 
 void Engine::prepareSearch() {
     searchPrepared_ = true;
@@ -481,16 +538,17 @@ void Engine::dispatch(TrialReport rep) {
         case Role::DeadProbe: {
             probe_->feed(rep);
             if (!probe_->done()) return;
-            if (probe_->dead()) {
-                const Click& c = clicks_[deadIdx_];
-                const uint32_t pseq = inputs_[c.press].seq;
-                deadSeqs_.insert(pseq);
-                if (c.release != kNoInput) deadSeqs_.insert(inputs_[c.release].seq);
-                deadNote_[pseq] = probe_->note();
-                current_ = probe_->inputs();                 // later tests are made without this click
+            const bool candidate = probe_->candidate();
+            probe_.reset();                                  // it refers to current_
+            if (candidate) {
+                candidates_.push_back(deadIdx_);
+                rebuildCurrent();                            // later tests are made without this click
             }
-            probe_.reset();
             deadIdx_++;
+            return;
+        }
+        case Role::DeadProof: {
+            feedDeadProof(rep);
             return;
         }
         case Role::Grid: {

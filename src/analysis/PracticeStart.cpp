@@ -105,10 +105,16 @@ int CheckpointSimulator::choose(const TrialRequest& rq) {
             if (snaps_[k].check == Check::Passed && turn-- == 0) return int(k);
         return -1;
     }
+    // Dead-click screening: the run differs from the baseline at the dead clicks already removed, but the state is the baseline's again from equivalentFrom on. A
+    // snapshot from there on is as good for it as one before the first removed click (the verdicts are proven from 0% afterwards, Dead.hpp).
+    const int sameAsEquivalent = rq.equivalentInputs ? firstDifferentTick(*rq.equivalentInputs, *rq.inputs) : -1;
     for (int k = int(snaps_.size()) - 1; k >= 0; k--) {
         const Snap& s = snaps_[size_t(k)];
-        if (s.tick > bound || s.check == Check::Failed) continue;
-        if (s.check == Check::Untested && failsInRow_ >= kPracticeMaxFails) continue;
+        const bool before = s.tick <= bound;
+        const bool behind = rq.equivalentInputs && s.tick >= rq.equivalentFrom && s.tick <= sameAsEquivalent &&
+                            (rq.toCompletion || s.tick <= rq.horizonTick) && (rq.rejoinAfterTick < 0 || s.tick <= rq.rejoinAfterTick);
+        if ((!before && !behind) || s.check == Check::Failed) continue;
+        if (s.check == Check::Untested && failsInRow_ >= kPracticeMaxFails && s.tick < latestFailedTick_ + kPracticeRetryGap) continue;
         return k;
     }
     return -1;
@@ -117,6 +123,8 @@ int CheckpointSimulator::choose(const TrialRequest& rq) {
 void CheckpointSimulator::verify(size_t k, const TrialReport& report) {
     TrialReport r = report;
     std::string d;
+    // a run that could not be used says nothing about the snapshot (a step that was not exact, a load that did not take): try it again
+    if (r.end == Termination::Invalid && ++snaps_[k].unusable < kPracticeLoadTries) return;
     if (r.end == Termination::Invalid) d = r.invalidWhy.empty() ? std::string("the run could not be used") : r.invalidWhy;
     else {
         splice(r, wholeRun(), snaps_[k].tick);
@@ -131,8 +139,9 @@ void CheckpointSimulator::verify(size_t k, const TrialReport& report) {
     snaps_[k].check = Check::Failed;
     failed_++;
     failsInRow_++;
+    latestFailedTick_ = std::max(latestFailedTick_, snaps_[k].tick);
     if (failure_.empty()) failure_ = "a run from the checkpoint at tick " + std::to_string(snaps_[k].tick) + " is not equal to the run from 0% (" + d + ")";
-    if (passed_ == 0 && (failsInRow_ >= kPracticeMaxFails || failed_ == int(snaps_.size()))) off(failure_);
+    if (passed_ == 0 && (failed_ >= kPracticeGiveUpFails || failed_ == int(snaps_.size()))) off(failure_);
 }
 
 void CheckpointSimulator::splice(TrialReport& r, const TrialRequest& rq, int start) const {
@@ -174,19 +183,26 @@ TrialReport CheckpointSimulator::runTrial(const TrialRequest& rq) {
         TrialRequest own = wholeRun();
         for (int t : wanted_) if (t > 0 && t < ref_.endTick) own.captureTicks.push_back(t);
         if (own.captureTicks.empty()) { off("there is no tick before a click at which a checkpoint could be placed"); return inner_.runTrial(rq); }
+        if (!prepId_) {
+            if (const std::string why = inner_.snapshotBlocker(); !why.empty()) { off(why); return inner_.runTrial(rq); }
+        }
         if (!prepId_) prepId_ = kOwnId | ++ids_;
         own.id = prepId_;
         TrialReport r = inner_.runTrial(own);
         if (r.pending) return pending;
         prepId_ = 0;
-        if (const std::string d = runDifference(ref_, r); !d.empty()) off("the run that made the checkpoints did not repeat the baseline (" + d + ")");
-        else if (r.capturedTicks.empty()) off("the game could not make a checkpoint in the silent replay (display-frame stepping, Practice Mode switched off for the replay, or no checkpoint support)");
-        else {
+        std::string bad;
+        if (r.end == Termination::Invalid) bad = "the run that makes the checkpoints could not be used (" + r.invalidWhy + ")";
+        else if (const std::string d = runDifference(ref_, r); !d.empty()) bad = "the run that made the checkpoints did not repeat the baseline (" + d + ")";
+        else if (r.capturedTicks.empty()) bad = "the game did not make a single checkpoint in the silent replay";
+        if (bad.empty()) {
             std::sort(r.capturedTicks.begin(), r.capturedTicks.end());
-            for (int t : r.capturedTicks) snaps_.push_back({t, Check::Untested});
+            for (int t : r.capturedTicks) snaps_.push_back({t});
             phase_ = Phase::Active;
+        } else if (++captureTries_ >= kPracticeCaptureTries) {
+            off(bad + ", " + std::to_string(captureTries_) + " times");
         }
-        return pending;
+        return pending;   // still in Phase::Capture: the next call makes a new run
     }
 
     if (!job_.live || job_.outer != rq.id) {
