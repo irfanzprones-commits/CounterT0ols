@@ -239,6 +239,15 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
 };
 
 class $modify(GdfwrPause, PauseLayer) {
+    // View mode (the game's eye button in the pause menu): our button is hidden with the rest of the UI and comes back with it.
+    void onToggleUI(CCObject* sender) {
+        PauseLayer::onToggleUI(sender);
+        this->syncButtonWithView();
+    }
+    void syncButtonWithView() {
+        if (auto* btn = this->getChildByIDRecursive(std::string("gdfwr-button"_spr))) btn->setVisible(!m_uiHidden);
+    }
+
     void customSetup() {
         PauseLayer::customSetup();
         G::overlayClear();   // v0.4.12: the pause screen takes the trails away, so that the level can always be left (they are also in _trails.svg)
@@ -265,6 +274,7 @@ class $modify(GdfwrPause, PauseLayer) {
             m->addChild(btn);
             this->addChild(m);
         }
+        this->syncButtonWithView();   // the pause menu can open with the UI already hidden
     }
     void onGdfwr(CCObject*) { gdfwr::ui::openPanel(); }
 

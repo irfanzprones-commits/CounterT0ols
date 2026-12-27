@@ -84,6 +84,7 @@ public:
     CCSize getContentSize() { return {}; }
     void setContentSize(CCSize) {}
     CCNode* getChildByID(char const*) { return nullptr; }
+    CCNode* getChildByIDRecursive(std::string const&) { return nullptr; }
     template <class T> T* getChildByType(int) { return nullptr; }
     void updateLayout() {}
     void setID(std::string const&) {}
@@ -456,6 +457,8 @@ public:
     virtual void customSetup() {}
     virtual void onQuit(cocos2d::CCObject*) {}
     void onResume(cocos2d::CCObject*) {}
+    void onToggleUI(cocos2d::CCObject*) {}
+    bool m_uiHidden = false;
 };
 #define $modify(Name, Base) Name : public Base
 #define $on_game(x) static void on_game_##x()

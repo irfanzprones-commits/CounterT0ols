@@ -232,6 +232,8 @@ void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) 
 void DifficultyHud::update(float dt) {
     auto& st = game::State::get();
     auto* mod = Mod::get();
+    // Replay only. m_wasReplay is cleared so that the next playback builds its curve again.
+    if (!st.replay.active) { m_wasReplay = false; m_label->setVisible(false); return; }
     if (st.sim.active || m_pl != PlayLayer::get() || !mod->getSettingValue<bool>("difficulty-show")) { m_label->setVisible(false); return; }
     this->refreshCurve(game::difficultyRules(), dt);
     const bool replay = st.replay.active;

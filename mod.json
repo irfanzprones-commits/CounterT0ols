@@ -352,7 +352,7 @@
 		"difficulty-show": {
 			"type": "bool",
 			"name": "Show Difficulty %",
-			"description": "Cumulative Difficulty at the bottom left: how much of the level's total difficulty is behind you. Shown in a Replay, and in normal play when the open recording is of this level and has a current analysis.",
+			"description": "Cumulative Difficulty at the bottom left: how much of the level's total difficulty is behind you. Shown during a Replay only.",
 			"default": true
 		},
 		"difficulty-exponent": {
@@ -456,13 +456,15 @@
 			"name": "Custom ring sound",
 			"description": "A .wav, .ogg, .mp3 or .flac file played instead of classic.wav, by the rings and by the Play button of Ring pitch. Empty, missing or not a sound of these formats: classic.wav is played.",
 			"default": "",
-			"control": "pick-file",
-			"filters": [
-				{
-					"description": "Sound files",
-					"files": ["*.wav", "*.ogg", "*.mp3", "*.flac"]
-				}
-			]
+			"control": {
+				"dialog": "open",
+				"filters": [
+					{
+						"description": "Sound files",
+						"files": ["*.wav", "*.ogg", "*.mp3", "*.flac"]
+					}
+				]
+			}
 		},
 		"title-diagnostics": {
 			"type": "title",
