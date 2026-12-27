@@ -162,3 +162,47 @@ TEST(dash_press_window_is_the_same_from_a_practice_checkpoint) {
     CHECK(w && w->headlineTicks() == 22 && w->desyncTicks() == 18);
     CHECK(g.restores > 0);
 }
+
+// v0.5.4, THE END OF A LONG DASH (the report: "dua1" showed "22+"). A dash longer than kLaterLimitTicks: the press ticks outside the window die during the dash, more than
+// kLaterLimitTicks after the press and before the release. That time is the press's own, so both ends are found edges and not "far later in the level".
+TEST(a_dash_press_that_dies_before_its_release_is_a_found_edge_however_long_the_dash_is) {
+    constexpr int kLongRel = 300, kLongMid = 255;            // the wall is 145 .. 156 ticks after the presses that hit it
+    for (int dy : {-2, -1, 1, 2}) {
+        toy::Level l;
+        l.endX = kLongRel + 10; l.startMode = 0;
+        l.dashOrbs = {{90, 40, dy, kHigh}};
+        const int a = kHigh + dy * (kLongMid - (kRec - 5)), b = kHigh + dy * (kLongMid - (kRec + 16));
+        l.spikes = {{kLongMid, 0, std::min(a, b)}, {kLongMid, 0, 100000, std::max(a, b) + 1}};
+        const auto r = analyze(l, {th::press(kRec, 0), th::release(kLongRel, 1)}, false);
+        const std::string at = "dy " + std::to_string(dy);
+        const WindowRecord* w = find(r, 0);
+        CHECK_MSG(w != nullptr, at);
+        if (!w) continue;
+        CHECK_MSG(w->status == Status::Exact && w->headlineTicks() == 22, at);
+        CHECK_MSG(w->dashPressReleaseTick() == kLongRel, at);
+        for (const EdgeBlocker& e : {w->headlineBlockerEarly(), w->headlineBlockerLate()}) {
+            CHECK_MSG(e.tested && e.verdict == Verdict::Death && e.deathTick <= kLongRel, at);
+            CHECK_MSG(e.ticksAfter > kLaterLimitTicks, at);      // the old rule alone would call this end "later"
+            CHECK_MSG(!e.later, at);
+        }
+    }
+}
+
+TEST(only_a_dash_press_dying_up_to_its_release_is_exempt_from_the_later_limit) {
+    WindowRecord w;
+    w.tick = 100; w.edge = Edge::Press;
+    w.note = std::string("dash orb click: moved alone; ") + kDashPressNote + " at tick 300";
+    SampleRec s;
+    s.verdict = Verdict::Death;
+    s.tau = 1; s.deathTick = 300; w.samples.push_back(s);    // at the release tick: still the press's own
+    s.tau = 2; s.deathTick = 301; w.samples.push_back(s);    // after it: the usual rule
+    CHECK_EQ(w.dashPressReleaseTick(), 300);
+    CHECK(!w.blockerAt(1).later);
+    CHECK(w.blockerAt(2).later);
+    w.edge = Edge::Release;                                  // a release is never a dash press
+    CHECK_EQ(w.dashPressReleaseTick(), -1);
+    CHECK(w.blockerAt(1).later);
+    w.edge = Edge::Press;
+    w.note = "dash orb click: moved alone";                  // no dash press rule, no exemption
+    CHECK(w.blockerAt(1).later);
+}

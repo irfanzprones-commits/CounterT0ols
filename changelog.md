@@ -1,3 +1,11 @@
+# 0.5.4-alpha.2 - dash press: a death before the release ends the window
+**Not run in Geometry Dash** (Geode-free suites; the "dua1" result of alpha.1 replayed through the label code; glue syntax check against stubs).
+- **The report.** "dua1" shows 22+ for the dash press at 181 (ticks 167 to 188).
+- **Cause.** A press at 189 dies at tick 330, still dashing, 7 ticks before the release at 337. The 'later' limit (more than 120 ticks after the input) read that death as caused by a later part of the level.
+- **Fix.** A dash press that dies up to its release tick is a found edge, however long the dash is. Both ends of the window follow this.
+- **Unchanged.** Which ticks pass, the dash release, every other click, the file format.
+- **Saved results** keep their stored label until Analyze is run again.
+
 # 0.5.4 - dash orbs: the press is judged up to its release
 **Not run in Geometry Dash** (toy game; a small model of level "dua1" fitted to the 0.5.3 result files; glue syntax check against stubs).
 - **The report.** A dash press shows 4 ("dua1", press 172, release 332: ticks 169 to 172) while the dash can be taken from tick 167 to 188.

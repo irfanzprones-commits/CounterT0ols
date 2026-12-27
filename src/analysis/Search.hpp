@@ -91,9 +91,6 @@
 
 namespace gdfwr::fw {
 
-// In the note of every dash press window that was judged by the dash press rule. A window without it was made before the rule and is measured again.
-inline constexpr const char* kDashPressNote = "dash press: judged up to its release";
-
 enum class HorizonPolicy : uint8_t { Screen = 0, ConfirmEdges = 1, Thorough = 2 };
 const char* horizonPolicyName(HorizonPolicy p);
 

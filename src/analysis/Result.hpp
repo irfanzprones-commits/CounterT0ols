@@ -79,13 +79,18 @@ std::vector<int> gridOffsets(uint64_t row, size_t clicks, int range);
 // perfect"); it is not part of the measurement, and the exports give the death tick itself.
 inline constexpr int kLaterLimitTicks = 120;
 
+// In the note of every dash press window that was judged by the dash press rule (Search.hpp), followed by " at tick <release tick>". A window without it was made
+// before the rule and is measured again.
+inline constexpr const char* kDashPressNote = "dash press: judged up to its release";
+
 struct EdgeBlocker {              // how one side of a window ends: the first offset outside it, and what happened there
     bool tested = false;          // that offset was tested
     int tau = 0;                  // the offset, counted from the recorded tick
     Verdict verdict = Verdict::Invalid;
     int deathTick = -1;           // Death: the tick at which the run died
     int ticksAfter = 0;           // Death: deathTick minus the tick at which the last moved input acts in that run
-    bool later = false;           // Death more than kLaterLimitTicks after the last moved input: a LATER part of the level ends the window, not the click itself
+    bool later = false;           // Death more than kLaterLimitTicks after the last moved input: a LATER part of the level ends the window, not the click itself.
+                                  // Never for a dash press that died up to its release: all of that time is the press's own (dashPressReleaseTick()).
 };
 
 struct WindowRecord {
@@ -124,6 +129,7 @@ struct WindowRecord {
     int effectiveTicks() const;
     int desyncTicks() const;      // how many of the headlineTicks() are desync ticks
     bool headlineAtLeast() const { return status == Status::AtLeast; }
+    int dashPressReleaseTick() const;   // a dash press judged by the dash press rule: the release tick it was judged up to (read from the note); -1 = any other window
     // What ended the window on each side. blockerAt(): the sample at one offset. headlineBlockers(): the first offsets outside the HEADLINE window (the raw primary
     // piece, or the effective one when the raw window could not be resolved); nothing tested = `tested` false.
     EdgeBlocker blockerAt(int tau) const;

@@ -1,5 +1,7 @@
 #include "Result.hpp"
 
+#include <charconv>
+
 namespace gdfwr::fw {
 
 const char* rawBasisName(RawBasis b) {
@@ -44,6 +46,16 @@ int WindowRecord::desyncTicks() const {
     return n;
 }
 
+int WindowRecord::dashPressReleaseTick() const {
+    if (edge != Edge::Press) return -1;
+    const std::string marker = std::string(kDashPressNote) + " at tick ";
+    const size_t at = note.find(marker);
+    if (at == std::string::npos) return -1;
+    int tick = -1;
+    const auto read = std::from_chars(note.data() + at + marker.size(), note.data() + note.size(), tick);
+    return read.ec == std::errc() ? tick : -1;
+}
+
 EdgeBlocker WindowRecord::blockerAt(int tau) const {
     EdgeBlocker b;
     b.tau = tau;
@@ -58,6 +70,10 @@ EdgeBlocker WindowRecord::blockerAt(int tau) const {
             const int lastActs = linked && partnerTick >= 0 ? partnerTick + m.partnerShift() : tick + tau;
             b.ticksAfter = m.deathTick - lastActs;
             b.later = b.ticksAfter > kLaterLimitTicks;
+            // v0.5.4: a dash press is judged up to its release, however long the dash is. A death up to there (the same bound as InputSearch::beginDashCheck) is
+            // this press's own failure, so it is a found edge. A death after the release keeps the rule above.
+            const int release = dashPressReleaseTick();
+            if (release >= 0 && m.deathTick <= release) b.later = false;
         }
         break;
     }
