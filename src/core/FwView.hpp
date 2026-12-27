@@ -24,6 +24,12 @@ struct ViewOptions {
 std::vector<fw::InputEvent> inputsFromActions(const std::vector<Action>& actions);
 AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>& actions, const ViewOptions& opt);
 
+// v0.5.2: puts the real-time widths (WindowResult::rtFrames / rtEff) on a view from its measurement. A window is matched by player, edge and tick, so a click that is
+// no longer where it was measured gets nothing.
+void annotateTimeWarp(AnalysisData& d, const fw::ResultStore& r);
+// The length of the level in frames of 1/240 s of real time (level.endTick without a time warp or without a current measurement).
+int realTimeLevelTicks(const GdfwrFile& f);
+
 // What the numbers of a result mean, for the result screen: what was measured, which rule moved the clicks (the one the result records), and what the marks
 // (+, eff, gaps, LATER-LIMIT) say. One string per paragraph. `r` may be null (a file without the measurement itself): only the general part is given.
 std::vector<std::string> explainLines(const fw::ResultStore* r);

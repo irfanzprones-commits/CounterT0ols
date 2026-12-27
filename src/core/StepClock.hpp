@@ -33,6 +33,9 @@ inline bool ticksCountSteps(bool imported, const std::string& modVersion) {
 // Time warp 1 within the accuracy of the game's float.
 inline bool isWarped(float timeWarp) { return std::fabs(timeWarp - 1.f) > 1e-4f; }
 
+// A time warp the game cannot mean (0, negative, not a number) counts as 1.
+inline float saneWarp(float timeWarp) { return std::isfinite(timeWarp) && timeWarp > 0.f ? timeWarp : 1.f; }
+
 inline constexpr const char* kOldTicksText =
     "This macro was recorded with version 0.5.0 or older, which numbered ticks wrongly under a time warp, and this level has one. Record it again with this version.";
 

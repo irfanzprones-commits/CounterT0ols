@@ -18,7 +18,8 @@ namespace gdfwr::fw {
 // Format 5 (v0.4.8) adds the local half tick of the wave rule (header options; Search.hpp). Formats 1 to 4 are still read: they were measured without it.
 // Format 6 (v0.4.15) adds the wave size (header options), every run of every window, and the grid test. Formats 1 to 5 are still read: they have none of the three.
 // Format 7 (v0.4.16) adds the desync rule (header options) and, per window, the tick of the input its downstream survival check moved. Formats 1 to 6 have neither.
-inline constexpr uint16_t kResultFormat = 7;
+// Format 8 (v0.5.2) adds the time warp timeline of the baseline. Formats 1 to 7 are still read: their time warp is unknown.
+inline constexpr uint16_t kResultFormat = 8;
 
 // Writes the current format. `format` = 1, 2, 3 or 4 writes the older layouts (used by the tests to make an old file; a layout that lacks a field can only hold a result
 // that does not use it: format 1 only a strict result, formats 1 and 2 only a result made without the tap rule, formats 1 to 3 only a result made without the wave rule, formats 1 to 4 only a result made without its local half tick).
@@ -26,7 +27,7 @@ std::vector<uint8_t> serializeResult(const ResultStore& r, uint16_t format = kRe
 // false + `err` on any malformed input (truncated data, impossible counts, unknown enum values, windows that are not sorted pieces, ...).
 bool parseResult(const uint8_t* data, size_t size, ResultStore& out, std::string& err);
 
-// All numbers are written without any locale dependence. Milliseconds assume a time warp of 1 (ticksToMs).
+// All numbers are written without any locale dependence. Milliseconds are real time (TimeWarp.hpp); a result of format 7 or older assumes a time warp of 1.
 std::string toJson(const ResultStore& r);
 std::string toCsv(const ResultStore& r);
 std::string toRunsCsv(const ResultStore& r);   // every run of every window

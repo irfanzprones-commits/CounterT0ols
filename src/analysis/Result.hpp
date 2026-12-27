@@ -10,6 +10,7 @@
 #include "Baseline.hpp"
 #include "Interval.hpp"
 #include "Judge.hpp"
+#include "TimeWarp.hpp"
 
 namespace gdfwr::fw {
 
@@ -181,6 +182,12 @@ struct ResultStore {
     bool stale = false;                   // set on load when the macro or level it belongs to has changed
     std::string abortCode, abortMessage;  // why the run stopped early (empty = it did not)
     std::vector<std::string> notes;       // warnings, in words
+    // v0.5.2: the baseline's time warp tick by tick (empty = 1 everywhere). `warpRecorded` is false for results of earlier versions: their warp is UNKNOWN, not 1.
+    WarpTimeline warp;
+    bool warpRecorded = false;
+    // The headline window and the effective (primary) window of a record in ticks and in real time. ticks 0 = there is no number.
+    WindowTime headlineTime(const WindowRecord& w) const;
+    WindowTime effectiveTime(const WindowRecord& w) const;
     const WindowRecord* find(uint32_t input) const;
     int count(Status s) const;
 };

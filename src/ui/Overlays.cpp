@@ -241,6 +241,14 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     r.text->limitLabelWidth(kRingDiameter * 0.50f, 0.36f, 0.12f);   // the number sits in the hole of the ring: a long one ("13+", "100") is made smaller to fit
     r.text->setColor(rgb(r.colour));
     r.node->addChild(r.text, 1);
+    if (ring.frames > 0 && mod->getSettingValue<bool>("ring-timewarp-detail")) {
+        char d[48];
+        std::snprintf(d, sizeof d, "%.1f ms  %d t", ring.frames * 1000.0 / 240.0, ring.ticks);
+        r.detail = label(d, "bigFont.fnt", 0.2f, {0.5f, 0.5f});
+        r.detail->setPosition({0.f, -kRingDiameter * 0.68f});
+        r.detail->setColor(rgb(r.colour));
+        r.node->addChild(r.detail, 1);
+    }
     this->addChild(r.node.data(), 10);
     this->paintRing(r, 1.f);
     m_rings.push_back(std::move(r));
@@ -290,6 +298,7 @@ void ReplayHud::paintRing(Ring& r, float opacity) {
         r.node->addChild(r.draw, 0);
     }
     r.text->setOpacity(uint8_t(a * 255.f));
+    if (r.detail) r.detail->setOpacity(uint8_t(a * 255.f));
     r.shown = a;
 }
 void ReplayHud::clear() {
@@ -433,16 +442,22 @@ void ProgressPopup::onClose(CCObject*) {
 std::string windowText(gdfwr::WindowResult const& w) {
     if (w.na) return "N/A";
     if (w.notMeasured) return "not measured (tap)";   // the release of a tap click: it does nothing, so it has no window
-    char b[64];
+    char b[96];
+    // v0.5.2: a time-warped width is written as its real time, with the ticks beside it
+    auto eff = [&w]() { return w.rtEff > 0 ? gdfwr::fw::framesText(w.rtEff) + " [" + std::to_string(w.effTicks) + " t]" : std::to_string(w.effTicks); };
     if (!w.analysed) {   // no headline number; the effective window may still be known (raw unresolved)
-        if (w.effTicks > 0) { std::snprintf(b, sizeof b, "- (eff %d)", w.effTicks); return b; }
+        if (w.effTicks > 0) return "- (eff " + eff() + ")";
         return "-";
     }
-    std::snprintf(b, sizeof b, "%d%s (%d%s/%d%s)", w.window(), w.lowerBound() ? "+" : "", w.early,
-                  w.stopEarly == gdfwr::StopReason::Death ? "" : "+", w.late, w.stopLate == gdfwr::StopReason::Death ? "" : "+");
-    std::string t = b;
+    std::snprintf(b, sizeof b, "(%d%s/%d%s)", w.early, w.stopEarly == gdfwr::StopReason::Death ? "" : "+", w.late, w.stopLate == gdfwr::StopReason::Death ? "" : "+");
+    const std::string sides = b, plus = w.lowerBound() ? "+" : "";
+    std::string t;
+    if (w.warped()) {
+        std::snprintf(b, sizeof b, " = %.1f ms [%d t ", w.rtFrames * 1000.0 / 240.0, w.window());
+        t = gdfwr::fw::framesText(w.rtFrames) + plus + b + sides + "]";
+    } else t = std::to_string(w.window()) + plus + " " + sides;
     // the secondary measurement: the effective window (early presses that wait in the buffer included), only where it differs from the headline
-    if (w.effTicks > 0 && w.effTicks != w.window()) t += " eff " + std::to_string(w.effTicks);
+    if (w.effTicks > 0 && w.effTicks != w.window()) t += " eff " + eff();
     if (w.pieces > 1) t += " gaps";
     if (w.extended) t += " long";
     return t;
@@ -545,7 +560,9 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
     auto tightest = [&](std::vector<uint32_t> const& v, bool inWin, bool cl) {
         if (v.empty()) return std::string("none");
         auto const& w0 = cl ? a.clusters[v[0]].win : (inWin ? a.clicks[v[0]].in : a.clicks[v[0]].out);
-        return std::to_string(w0.window()) + (w0.lowerBound() ? "+" : "") + " ticks:" + ids(v, cl);   // "5+": at least 5 (the search stopped, the window did not end)
+        const std::string width = w0.warped() ? gdfwr::fw::framesText(w0.rtFrames) + (w0.lowerBound() ? "+" : "") + " frames"
+                                              : std::to_string(w0.window()) + (w0.lowerBound() ? "+" : "") + " ticks";
+        return width + ":" + ids(v, cl);   // "5+": at least 5 (the search stopped, the window did not end)
     };
     // v2: every action has its own window. v1 files (wholeClick) measured the whole click moved as one piece.
     const char* inName = a.wholeClick ? "click" : "press";

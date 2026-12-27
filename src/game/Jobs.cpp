@@ -8,6 +8,7 @@
 #include "Overlay.hpp"
 #include "Probe.hpp"
 #include "core/FileIO.hpp"
+#include "core/FwView.hpp"   // realTimeLevelTicks
 #include "ui/Overlays.hpp"
 
 using namespace geode::prelude;
@@ -116,7 +117,7 @@ bool startReplay(PlayLayer* pl, std::string& err) {
     else
         S.trace = gdfwr::RealTrace{};
     probeRealArm();          // v0.4.4: the recorder of the collision machinery (setting "probe-enabled"); it only reads the game
-    auto* hud = ui::ReplayHud::create(S.file->level.endTick);
+    auto* hud = ui::ReplayHud::create(gdfwr::realTimeLevelTicks(*S.file));   // v0.5.2: an attempt lasts this long in real time
     hud->setID(std::string(kReplayHudId));
     pl->m_uiLayer->addChild(hud, 99);
     S.replay.hud = hud;

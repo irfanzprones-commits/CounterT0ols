@@ -69,6 +69,7 @@ struct FakeGame : PlayLayer {
     bool listRebuilt = false;
     std::vector<std::pair<int, float>> warps;   // v0.5.1: {step, time warp}: a trigger that is hit in that step (the step itself still has the old warp)
     int clockChangeTick = -1;               // from this tick on a step moves the level clock by TWO ticks (a TPS bypass switched on mid-run)
+    bool keepWarpOnReset = false;           // v0.5.2: a restart that leaves the time warp of the run before standing
     bool endFlag = false;                   // the game's own end-of-level flag is set when the portal is reached (instead of only the position rule)
     std::vector<std::pair<int, bool>> buttonLog;   // (world tick at the call, down)
     bool blind = false;                     // v0.4.4: an obstacle is only found when the game's active-object list is rebuilt before every step (m_resetActiveObjects): a stand-in for the mystery
@@ -103,7 +104,7 @@ struct FakeGame : PlayLayer {
         icon.m_actionElapsed = 0; icon.m_runningActions = 0; spinShipTick = -1;
         m_damageVerified = false;                           // v0.4.5: the real game starts every run unverified
         m_gameState.m_levelTime = 0;
-        m_gameState.m_timeWarp = 1.f;
+        if (!keepWarpOnReset) m_gameState.m_timeWarp = 1.f;
         m_started = true;
         m_levelEndAnimationStarted = false;
         p1.setPositionX(x); p1.setPositionY(20); p1.m_holdingButtons.clear(); p1.m_yVelocity = 0;
@@ -2247,6 +2248,46 @@ static void testAWindowIsTheSameUnderATimeWarp() {
     CHECK_EQ(found.size(), size_t(3));
     for (auto const& w : found) CHECK((w == F::IntervalSet::fromPieces({{-4, 5}})));
 }
+// v0.5.2: the warp of every tick is sampled, and a run that starts while the game still holds the warp of the run before does not record it.
+static void testNoStaleTimeWarpReachesTheNextRun() {
+    for (auto mode : {G::StepMode::Direct, G::StepMode::Update}) {
+        Rig r;
+        G::State::get().stepMode = mode;
+        G::State::get().stepOwnClock = true;
+        G::State::get().stepFix = true;
+        r.game.keepWarpOnReset = true;
+        r.game.warps = {{100, 2.f}, {165, 1.36f}, {400, 0.5f}};
+        r.game.obstacles = {{230, 161, 170}};
+        auto in = macro({{165, 1}, {180, 0}});
+        r.game.m_gameState.m_timeWarp = 3.f;                       // Analyze is pressed in a warped part of the level
+        r.sim.environment();
+        const auto first = run(r.sim, in, full(), 1);
+        CHECK(r.game.m_gameState.m_timeWarp == 0.5f);              // the level ends at 0.5x, and the fake restart leaves it there
+        const auto second = run(r.sim, in, full(), 2);
+        CHECK(first.hashes == second.hashes);
+        for (auto const* rep : {&first, &second}) {
+            CHECK_EQ(rep->samples.size(), size_t(1000));
+            if (rep->samples.size() != 1000) continue;
+            CHECK(rep->samples[0].timeWarp == 1.f && rep->samples[100].timeWarp == 1.f);       // the trigger's own step still has the old warp
+            CHECK(rep->samples[101].timeWarp == 2.f && rep->samples[166].timeWarp == 1.36f && rep->samples[999].timeWarp == 0.5f);
+        }
+        F::EngineOptions o;
+        F::ResultHeader h; h.macroHash = 5;
+        F::Engine e(r.sim, in, o, h);
+        e.run();
+        const auto& res = e.result();
+        CHECK(res.complete && res.warpRecorded);
+        CHECK((res.warp == F::WarpTimeline{{0, 1.f}, {101, 2.f}, {166, 1.36f}, {401, 0.5f}}));
+        CHECK(!res.records.empty());
+        if (res.records.empty()) continue;
+        // the press window is -4..+5 around tick 165 (ticks 161..170): 161..165 at 2x, 166..170 at 1.36x
+        const auto& w = res.records[0];
+        const auto t = res.headlineTime(w);
+        CHECK(t.ticks == w.headlineTicks() && t.warped);
+        CHECK(w.effective == F::IntervalSet::fromPieces({{-4, 5}}));
+        CHECK(std::fabs(res.effectiveTime(w).frames - (5 / 2.0 + 5 / double(1.36f))) < 1e-9);
+    }
+}
 static void testARunFromASnapshotUnderATimeWarpKeepsItsTicks() {
     Rig r;
     r.game.m_isPracticeMode = true;
@@ -2348,6 +2389,7 @@ static void testAPracticeCheckpointKeepsItsTickUnderATimeWarp() {
 int main() {
     testEveryStepHasItsOwnTickAtEveryTimeWarp();
     testAWindowIsTheSameUnderATimeWarp();
+    testNoStaleTimeWarpReachesTheNextRun();
     testARunFromASnapshotUnderATimeWarpKeepsItsTicks();
     testTheReplayFeedsEveryInputAtItsStepUnderATimeWarp();
     testAnalyzeRefusesAnOldMacroOnlyUnderATimeWarp();

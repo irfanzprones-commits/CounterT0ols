@@ -798,6 +798,8 @@ void resetLevelNoAttempt(PlayLayer* pl, bool leaveReady) {
 void restartForSim(PlayLayer* pl) {
     if (!pl) return;
     auto& S = State::get();
+    // v0.5.2: the warp of the run before must not reach the first ticks of this one. Set BEFORE the reset, so that whatever the game's reset sets itself still wins.
+    pl->m_gameState.m_timeWarp = 1.f;
     resetLevelNoAttempt(pl);       // v0.4.6: a simulated run is not an attempt
     S.stepClock.clear();           // v0.5.1: a new run counts its steps from 0
     clearEndFlags(pl);
@@ -1054,6 +1056,7 @@ RouteSnapshot routeSnapshot(PlayLayer* pl) {
 gdfwr::Sample sampleOf(PlayLayer* pl, bool withExt) {
     gdfwr::Sample s;
     if (!pl) return s;
+    s.timeWarp = gdfwr::saneWarp(pl->m_gameState.m_timeWarp);   // v0.5.2
     if (auto* p = pl->m_player1) {
         s.x1 = p->getPositionX();
         s.y1 = p->getPositionY();

@@ -105,6 +105,11 @@ std::vector<uint8_t> serializeResult(const ResultStore& s, uint16_t format) {
         w.u32(uint32_t(g.rows.size()));
         for (const auto& row : g.rows) { w.u8(row.skipped); w.u8(uint8_t(row.verdict)); w.i32(row.deathTick); }
     }
+    if (format >= 8) {
+        w.u8(s.warpRecorded);
+        w.u32(uint32_t(s.warp.size()));
+        for (const auto& span : s.warp) { w.i32(span.tick); w.f32(span.warp); }
+    }
     return std::move(w.buf);
 }
 
@@ -233,6 +238,19 @@ bool parseResult(const uint8_t* data, size_t size, ResultStore& out, std::string
             g.rows.push_back(row);
         }
     }
+    if (format >= 8) {
+        s.warpRecorded = r.u8() != 0;
+        const uint32_t spans = r.count(8);
+        s.warp.reserve(spans);
+        for (uint32_t i = 0; i < spans && r.ok(); i++) {
+            WarpSpan span;
+            span.tick = r.i32(); span.warp = r.f32();
+            if (!r.ok()) break;
+            if (saneWarp(span.warp) != span.warp || (s.warp.empty() ? span.tick != 0 : span.tick <= s.warp.back().tick)) return bad("the time warp timeline is not valid");
+            s.warp.push_back(span);
+        }
+        if (!s.warpRecorded && !s.warp.empty()) return bad("the time warp timeline is not valid");
+    }
     if (!r.ok()) return bad("the analysis data is truncated");
     if (!r.atEnd()) return bad("there is unexpected data after the analysis");
     out = std::move(s);
@@ -298,7 +316,13 @@ std::string toJson(const ResultStore& s) {
     o += "  \"format\": " + esc(h.spec) + ",\n";
     o += "  \"game\": {\"version\": " + esc(h.gameVersion) + ", \"loader\": " + esc(h.loaderVersion) + ", \"mod\": " + esc(h.modVersion) + "},\n";
     o += "  \"level\": {\"id\": " + std::to_string(h.levelId) + ", \"name\": " + esc(h.levelName) + ", \"hash\": " + hex(h.levelHash) + ", \"macroHash\": " + hex(h.macroHash) + "},\n";
-    o += "  \"tps\": " + std::to_string(h.tps) + ", \"inputModel\": " + esc(h.inputModel) + ", \"msAssume\": \"time warp 1\",\n";
+    o += "  \"tps\": " + std::to_string(h.tps) + ", \"inputModel\": " + esc(h.inputModel) + ", \"msAssume\": " +
+         esc(s.warp.empty() ? "time warp 1" : "per-tick time warp of the baseline") + ",\n";
+    if (s.warpRecorded) {   // v0.5.2: from `fromTick` on the warp is `warp`; an empty list = 1 everywhere
+        o += "  \"timeWarp\": [";
+        for (size_t i = 0; i < s.warp.size(); i++) o += std::string(i ? "," : "") + "{\"fromTick\":" + std::to_string(s.warp[i].tick) + ",\"warp\":" + num(double(s.warp[i].warp)) + "}";
+        o += "],\n";
+    }
     o += "  \"environment\": {\"stepMode\": " + esc(h.stepMode) + ", \"setup\": " + esc(h.setup) + ", \"hashCoverage\": " + esc(h.hashCoverage) +
          ", \"routeCoverage\": " + esc(h.routeCoverage) + ", \"snapshotTier\": " + esc(h.snapshotTier) + ", \"randomTriggers\": " + std::to_string(h.randomTriggers) + "},\n";
     o += "  \"baseline\": {\"replays\": " + std::to_string(h.baselineReplays) + ", \"endTick\": " + std::to_string(h.baselineEndTick) + ", \"digest\": " + hex(h.baselineDigest) +
@@ -341,12 +365,21 @@ std::string toJson(const ResultStore& s) {
              "\", \"status\": " + esc(statusName(w.status)) + (p.tapRule ? std::string(", \"tap\": ") + (s.isTap(w.seq) ? "true" : "false") : std::string()) + ", \"limits\": {\"early\": " + esc(limitName(w.limitEarly)) + ", \"late\": " + esc(limitName(w.limitLate)) +
              "}, \"totalExact\": " + (w.totalExact ? "true" : "false") + ",\n";
         const int rawTicks = w.primaryRaw() ? w.primaryRaw()->ticks() : 0, effTicks = w.primaryEffective() ? w.primaryEffective()->ticks() : 0;
+        const WindowTime rawTime = w.primaryRaw() ? windowTime(s.warp, w.tick + w.rawOrigin + w.primaryRaw()->lo, w.tick + w.rawOrigin + w.primaryRaw()->hi) : WindowTime{};
+        const WindowTime effTime = w.primaryEffective() ? windowTime(s.warp, w.tick + w.primaryEffective()->lo, w.tick + w.primaryEffective()->hi) : WindowTime{};
+        auto warpJson = [&](const WindowTime& t) {   // nothing for a result whose time warp is unknown
+            return s.warpRecorded ? ", \"rtFrames\": " + num(t.frames) + ", \"timeWarpMin\": " + num(double(t.warpMin)) + ", \"timeWarpMax\": " + num(double(t.warpMax)) : std::string();
+        };
         o += "     \"raw\": {\"basis\": " + esc(rawBasisName(w.rawBasis)) + ", \"origin\": " + std::to_string(w.rawOrigin) + ", \"intervals\": " + sets(w.raw) + ", \"primaryTicks\": " + std::to_string(rawTicks) +
-             ", \"primaryMs\": " + num(ticksToMs(rawTicks)) + ", \"totalTicks\": " + std::to_string(w.raw.totalTicks()) + "},\n";
-        o += "     \"effective\": {\"intervals\": " + sets(w.effective) + ", \"primaryTicks\": " + std::to_string(effTicks) + ", \"primaryMs\": " + num(ticksToMs(effTicks)) +
+             ", \"primaryMs\": " + num(rawTime.ms()) + warpJson(rawTime) + ", \"totalTicks\": " + std::to_string(w.raw.totalTicks()) + "},\n";
+        o += "     \"effective\": {\"intervals\": " + sets(w.effective) + ", \"primaryTicks\": " + std::to_string(effTicks) + ", \"primaryMs\": " + num(effTime.ms()) + warpJson(effTime) +
              ", \"totalTicks\": " + std::to_string(w.effective.totalTicks()) + ", \"pieces\": " + std::to_string(w.effective.pieceCount()) + "},\n";
         o += std::string("     \"linked\": ") + (w.linked ? "true" : "false") + ", \"partnerTick\": " + std::to_string(w.partnerTick) + ", \"ends\": {\"early\": " +
              blockerJson(w.headlineBlockerEarly()) + ", \"late\": " + blockerJson(w.headlineBlockerLate()) + "},\n";
+        if (s.warpRecorded) {
+            const WindowTime t = s.headlineTime(w);
+            o += "     \"headlineRtFrames\": " + num(t.frames) + ", \"headlineRtMs\": " + num(t.ms()) + ",\n";
+        }
         o += "     \"headlineTicks\": " + std::to_string(w.headlineTicks()) + ", \"desyncTicks\": " + std::to_string(w.desyncTicks()) + ", \"desyncNextTick\": " + std::to_string(w.desyncNextTick) + ", \"range\": [" + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "], \"resolution\": " + std::to_string(w.resolution) +
              ", \"horizon\": " + esc(w.toCompletion ? "completion" : "screen:" + std::to_string(w.screenHorizon)) + ", \"trials\": " + std::to_string(w.trials) +
              ", \"screenFalsePasses\": " + std::to_string(w.screenFalsePasses) + ", \"note\": " + esc(w.note) + ",\n     \"samples\": [";
@@ -431,14 +464,22 @@ static std::string csvField(const std::string& s) {
 
 std::string toCsv(const ResultStore& s) {
     std::string o = "input,tick,player,edge,status,headline_ticks,raw_basis,raw_origin,effective_ticks,pieces,limit_early,limit_late,range_lo,range_hi,horizon,trials,screen_false_passes,"
-                    "linked,partner_tick,early_end,early_death_tick,early_ticks_after,late_end,late_death_tick,late_ticks_after,later_limit,tap,note,desync_ticks\n";
+                    "linked,partner_tick,early_end,early_death_tick,early_ticks_after,late_end,late_death_tick,late_ticks_after,later_limit,tap,note,desync_ticks,headline_rt_frames,headline_rt_ms,effective_rt_frames,effective_rt_ms,timewarp_min,timewarp_max\n";
+    // v0.5.2: an unwarped width is written as the same integer as its tick count; a result whose time warp is unknown leaves the six columns empty
+    auto rtColumns = [&](const WindowTime& head, const WindowTime& eff) {
+        if (!s.warpRecorded) return std::string(",,,,,,");
+        auto frames = [](const WindowTime& t) { return t.warped ? num(t.frames) : std::to_string(t.ticks); };
+        const WindowTime& range = head.ticks ? head : eff;
+        return "," + frames(head) + "," + num(head.ms()) + "," + frames(eff) + "," + num(eff.ms()) + "," +
+               (range.ticks ? num(double(range.warpMin)) + "," + num(double(range.warpMax)) : std::string(","));
+    };
     size_t next = 0;                                   // the records are in input order: the releases that were not measured are put between them, so that every input has a row
     auto notMeasuredRows = [&](size_t upTo) {
         for (; next < upTo && next < s.inputs.size(); next++) {
             const auto& e = s.inputs[next];
             if (e.edge != Edge::Release || !s.isTap(e.seq)) continue;
             if (std::any_of(s.records.begin(), s.records.end(), [&](const WindowRecord& w) { return w.input == next; })) continue;
-            o += std::to_string(next) + "," + std::to_string(e.tick) + "," + std::to_string(e.player + 1) + ",release,not-measured" + std::string(22, ',') + "1,tap mode: the release does nothing,0\n";
+            o += std::to_string(next) + "," + std::to_string(e.tick) + "," + std::to_string(e.player + 1) + ",release,not-measured" + std::string(22, ',') + "1,tap mode: the release does nothing,0,,,,,,\n";
         }
     };
     for (const auto& w : s.records) {
@@ -449,7 +490,7 @@ std::string toCsv(const ResultStore& s) {
              std::to_string(w.headlineTicks()) + "," + rawBasisName(w.rawBasis) + "," + std::to_string(w.rawOrigin) + "," + std::to_string(w.effectiveTicks()) + "," +
              std::to_string(w.effective.pieceCount()) + "," + limitName(w.limitEarly) + "," + limitName(w.limitLate) + "," + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "," +
              (w.toCompletion ? "completion" : "screen") + "," + std::to_string(w.trials) + "," + std::to_string(w.screenFalsePasses) + "," +
-             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + "\n";
+             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + "\n";
     }
     notMeasuredRows(s.inputs.size());
     return o;

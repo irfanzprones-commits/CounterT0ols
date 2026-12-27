@@ -406,6 +406,8 @@ void Engine::dispatch(TrialReport rep) {
             h.baselineReplays = baseline_->replays;
             h.baselineEndTick = baseline_->endTick;
             h.baselineDigest = baseline_->digest();
+            store_.warp = warpTimeline(baseline_->samples);   // v0.5.2: from the verified run only, never from a moved one
+            store_.warpRecorded = true;
             h.originalCheck = originalKindName(baseline_->original.kind);
             h.originalTicksCompared = baseline_->original.ticksCompared;
             h.levelEndVia = baseline_->endVia;

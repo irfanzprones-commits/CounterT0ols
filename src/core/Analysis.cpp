@@ -44,7 +44,7 @@ Counters countWindows(const AnalysisData& a) {
         if (w.releaseInsensitive) return;
         if (w.clamped()) { k.clamp++; return; }
         if (w.lowerBound()) { k.nPlus++; return; }
-        int v = w.window();
+        int v = w.framesClass();   // v0.5.2: counted by how long the window lasts
         if (v <= 1) k.b1++; else if (v == 2) k.b2++; else if (v == 3) k.b3++; else if (v == 4) k.b4++;
         else if (v <= 6) k.b5_6++; else if (v <= 10) k.b7_10++; else if (v <= 24) k.b11_24++; else k.b25p++;
     };
@@ -56,14 +56,14 @@ void computeSummary(AnalysisData& d) {
     Summary s;
     auto reliable = [](const ClickResult& c) { return !(c.flags & kNotReliable); };
     auto tightest = [&](auto eligible, auto windowOf, std::vector<uint32_t>& out) {
-        int best = INT_MAX;
+        double best = double(INT_MAX);
         for (size_t i = 0; i < d.clicks.size(); i++) if (eligible(d.clicks[i])) best = std::min(best, windowOf(d.clicks[i]));
-        for (size_t i = 0; i < d.clicks.size(); i++) if (eligible(d.clicks[i]) && windowOf(d.clicks[i]) == best) out.push_back(uint32_t(i));
+        for (size_t i = 0; i < d.clicks.size(); i++) if (eligible(d.clicks[i]) && windowOf(d.clicks[i]) <= best + 1e-6) out.push_back(uint32_t(i));
     };
     tightest([&](const ClickResult& c) { return reliable(c) && c.in.analysed && !c.in.clamped(); },
-             [](const ClickResult& c) { return c.in.window(); }, s.tightestInput);
+             [](const ClickResult& c) { return c.in.frames(); }, s.tightestInput);
     tightest([&](const ClickResult& c) { return reliable(c) && c.out.analysed && !c.out.na && !c.out.releaseInsensitive && !c.out.clamped(); },
-             [](const ClickResult& c) { return c.out.window(); }, s.tightestOutput);
+             [](const ClickResult& c) { return c.out.frames(); }, s.tightestOutput);
     {   // cluster ranking is separate and never replaces a clamped click's window (the fw-1 analysis does not measure clusters; kept for old files)
         int best = INT_MAX;
         for (const auto& c : d.clusters) if (c.win.analysed && !c.win.clamped()) best = std::min(best, c.win.window());
@@ -74,8 +74,8 @@ void computeSummary(AnalysisData& d) {
     int nIn = 0, nOut = 0;
     for (const auto& c : d.clicks) {
         if (!reliable(c)) continue;
-        if (c.in.analysed) { sumIn += c.in.window(); nIn++; s.avgInputLower |= c.in.lowerBound(); }
-        if (c.out.analysed && !c.out.na && !c.out.releaseInsensitive) { sumOut += c.out.window(); nOut++; s.avgOutputLower |= c.out.lowerBound(); }
+        if (c.in.analysed) { sumIn += c.in.frames(); nIn++; s.avgInputLower |= c.in.lowerBound(); }
+        if (c.out.analysed && !c.out.na && !c.out.releaseInsensitive) { sumOut += c.out.frames(); nOut++; s.avgOutputLower |= c.out.lowerBound(); }
         s.reliableClicks++;
     }
     s.avgInput = nIn ? sumIn / nIn : 0;

@@ -1,3 +1,13 @@
+# 0.5.2 - time warp: windows are shown in real time
+**Not run in Geometry Dash** (Geode-free suites against a toy game and a fake game; glue syntax check against stubs).
+- **What changes.** A window is still measured in physics ticks. A window that a time warp touches is now SHOWN in real time: every passing tick counts 1 / time warp frames of 1/240 s (4 ticks at 2x = 2.0 frames = 8.3 ms). A warp that changes inside a window is added up tick by tick.
+- **Where.** Ring number (one decimal), counters, ring colour and sound (real time rounded to whole frames), precision readout, result screen, `_windows.csv` (six new last columns) and `_windows.json` (`timeWarp`, `rtFrames`, `headlineRtFrames`; `primaryMs` is now real time). New setting "Time warp: show ms and ticks under the ring".
+- **Without a time warp** every number is what it was.
+- **Where the warp comes from.** The baseline (your unmoved macro), at the start of each tick. A restart of the silent replay sets the warp back to 1 before the game's own reset.
+- **Below 1x is not confirmed.** 1 / time warp is used there by definition. The step count formula that physics mods use suggests the game runs 240 steps a real second below 1x, which would make 1 the right weight. To check in the game.
+- **Unchanged.** "Frame perfect" is still one physics tick. The pass maps, early/late offsets, the run list and the grid test are in ticks.
+- **Old results** have no record of the warp: they show ticks, and their new export columns are empty. Analyze again on a level with a time warp. File format 8 (0.5.1 and older cannot read a new result).
+
 # 0.5.1 - time warp: one tick is one physics step
 **Not run in Geometry Dash** (Geode-free suites against a toy game and a fake game; glue syntax check against stubs; the step count was also checked against the clock values of one real time-warp playback).
 - **The fault.** Under a time warp the game's level clock runs slower (or faster) than the steps: at warp 1.36 a step adds 1/1.36 of a tick. Recording and Replay numbered ticks from the clock, so two steps could get the same number. Analyze numbered them by counting steps. At warp 1 the two agree; under a warp the inputs landed on the wrong steps.

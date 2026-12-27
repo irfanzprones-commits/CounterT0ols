@@ -22,6 +22,9 @@ struct ReplayRing {
     int window = 0;           // whole-tick count at the recorded alignment, 1..99
     double width = 0;         // continuous width in ticks (middle of the known range); equals `window` with whole-tick runs
     ReplayBucket bucket = ReplayBucket::W9_12;
+    // v0.5.2, only for a window that a time warp touches: `window` is then its real time rounded to whole frames (it picks bucket, colour and sound).
+    double frames = 0;        // real time in frames of 1/240 s; 0 = no time warp
+    int ticks = 0;            // its physics ticks
 };
 struct ReplayPlan {
     bool ok = false;          // the replay can start: a macro (final run) exists. Analysis and verification are NOT needed (v0.1.3)

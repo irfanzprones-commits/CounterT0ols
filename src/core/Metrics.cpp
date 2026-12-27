@@ -6,6 +6,7 @@
 #include <map>
 
 #include "Session.hpp"
+#include "analysis/TimeWarp.hpp"
 
 namespace gdfwr {
 
@@ -60,8 +61,13 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f) {
             else if (!bad) {
                 r.known = true;
                 r.plus = w.lowerBound();
-                r.window = std::clamp(w.window(), 1, 99);
+                r.window = std::clamp(w.framesClass(), 1, 99);
                 r.width = std::max(1.0, w.widthMid());   // whole-tick runs: widthMid() == window()
+                if (w.warped()) {
+                    r.frames = w.rtFrames;
+                    r.ticks = w.window();
+                    r.width = w.rtFrames;                // the precision readout is about real time, also below one frame
+                }
                 r.bucket = replayBucket(r.window);
             }
         }
@@ -120,7 +126,7 @@ RingLook ringLook(const ReplayRing& r) {
 }
 
 std::string ringLabel(const ReplayRing& r) {
-    if (r.known) return std::to_string(r.window) + (r.plus ? "+" : "");
+    if (r.known) return (r.frames > 0 ? fw::framesText(r.frames) : std::to_string(r.window)) + (r.plus ? "+" : "");
     return r.insensitive ? "-" : "?";
 }
 

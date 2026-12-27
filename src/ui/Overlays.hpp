@@ -43,6 +43,7 @@ private:
         cocos2d::CCSprite* sprite = nullptr;      // v0.3.6: the picture of the ring (resources/ring-tint.png in the colour of the window, or ring-button.png)
         cocos2d::CCDrawNode* draw = nullptr;      // only when the picture could not be loaded: the old thin circle, drawn again for every opacity
         cocos2d::CCLabelBMFont* text = nullptr;
+        cocos2d::CCLabelBMFont* detail = nullptr;   // v0.5.2: ms and ticks under the ring of a time-warped window (setting "ring-timewarp-detail")
         cocos2d::CCPoint level;
         bool follow = true;
         uint32_t colour = 0;

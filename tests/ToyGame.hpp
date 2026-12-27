@@ -34,6 +34,8 @@ struct Level {
     // v0.4.15: a MINI section of the wave. From this tick on the wave moves TWO units per tick while its recorded vertical speed stays +-1, as measured in the real game.
     int miniFrom = INT_MAX;
     std::vector<Wall> corridor;
+    std::vector<std::pair<int, float>> warps;   // v0.5.2: {tick, time warp from that tick on}, in tick order
+    float warpAt(int t) const { float w = 1.f; for (const auto& s : warps) if (t >= s.first) w = s.second; return w; }
     // The mode the player is in at the start (0 cube, 1 ship, 2 ufo, 3 ball, 4 wave, 5 robot, 6 spider, 7 swing). The toy's physics is the same in every mode (the
     // mode is only what the game REPORTS, so that the tap rule can be tested on any physics); a portal k changes it to k % 8, as before.
     int startMode = 0;
@@ -146,7 +148,7 @@ public:
             if (!rq.toCompletion && t > rq.horizonTick) { rep.end = Termination::Horizon; return done(rq); }
             uint64_t h = hashState(t, A.s);
             rep.finalHash = h;
-            if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back({float(t), float(A.s.y), float(A.s.vy), 0, 0, 0}); }
+            if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back({float(t), float(A.s.y), float(A.s.vy), 0, 0, 0}); rep.samples.back().timeWarp = lvl.warpAt(t); }
             if (reportsPhysics && rq.physFrom >= 0 && t >= rq.physFrom && t <= rq.physTo) {
                 if (rep.physFrom < 0) rep.physFrom = t;
                 rep.physHashes.push_back(hashPhys(A.s));

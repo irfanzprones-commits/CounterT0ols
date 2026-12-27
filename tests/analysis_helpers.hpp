@@ -62,6 +62,8 @@ inline ResultStore beforeFormat6(ResultStore r) {
     for (auto& w : r.records) w.runs.clear();
     r.grid = {};
     r.header.options.waveSize = false;
+    r.warp.clear();                 // format 8
+    r.warpRecorded = false;
     return r;
 }
 // Deep equality of two results (every field the file format stores; the run lists and the grid test are compared by newFieldsEqual).

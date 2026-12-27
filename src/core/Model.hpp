@@ -208,7 +208,13 @@ struct WindowResult {
     uint8_t fwStatus = 255;      // fw::Status of the measurement; 255 = not an fw result
     int pieces = 0;              // passing intervals (more than one = the window has gaps)
     int effTicks = 0;            // the secondary measurement: ticks of the primary EFFECTIVE window (buffered presses included)
-    int window() const { return early + 1 + late; }
+    // v0.5.2: real time, in frames of 1/240 s. 0 = no time warp touches the window (it lasts exactly window() / effTicks frames). Not stored in the view section:
+    // it is put back from the measurement when a file is loaded (FwView.hpp annotateTimeWarp).
+    double rtFrames = 0, rtEff = 0;
+    int window() const { return early + 1 + late; }                                    // physics ticks
+    bool warped() const { return rtFrames > 0; }
+    double frames() const { return warped() ? rtFrames : double(window()); }           // how long the window lasts
+    int framesClass() const { return warped() ? fw::framesClass(rtFrames) : window(); }   // the whole number that picks its counter line
     double widthLo() const { return edgeEarlyLo + edgeLateLo; }
     double widthHi() const { return edgeEarlyHi + edgeLateHi; }
     double widthMid() const { return 0.5 * (widthLo() + widthHi()); }

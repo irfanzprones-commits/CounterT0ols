@@ -1,6 +1,8 @@
 #include "FwView.hpp"
 
 #include <algorithm>
+#include <map>
+#include <tuple>
 
 namespace gdfwr {
 
@@ -63,6 +65,30 @@ void fillWindow(WindowResult& w, const fw::WindowRecord& rec, bool isRelease) {
 }
 
 }  // namespace
+
+void annotateTimeWarp(AnalysisData& d, const fw::ResultStore& r) {
+    if (r.warp.empty()) return;
+    std::map<std::tuple<int, int, int>, const fw::WindowRecord*> at;   // player, press (1) / release (0), tick
+    for (const auto& rec : r.records) at[{rec.player, rec.edge == fw::Edge::Press ? 1 : 0, rec.tick}] = &rec;
+    auto put = [&](WindowResult& w, int player, int press, int tick) {
+        w.rtFrames = w.rtEff = 0;
+        const auto it = at.find({player, press, tick});
+        if (it == at.end() || w.na || w.notMeasured) return;
+        const fw::WindowTime head = r.headlineTime(*it->second), eff = r.effectiveTime(*it->second);
+        if (w.analysed && head.warped) w.rtFrames = head.frames;
+        if (w.effTicks > 0 && eff.warped) w.rtEff = eff.frames;
+    };
+    for (auto& c : d.clicks) {
+        put(c.in, c.player, 1, c.press);
+        put(c.out, c.player, 0, c.release);
+    }
+}
+
+int realTimeLevelTicks(const GdfwrFile& f) {
+    const int end = f.level.endTick;
+    if (end <= 0 || !f.fw || f.fw->stale || f.fw->warp.empty()) return end;
+    return std::max(1, int(fw::windowTime(f.fw->warp, 0, end - 1).frames + 0.5));
+}
 
 AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>& actions, const ViewOptions& opt) {
     AnalysisData d;
@@ -132,6 +158,7 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
             d.clicks.push_back(std::move(c));
         }
     }
+    annotateTimeWarp(d, r);   // before the counters and the summary: they count real time
     d.counters = countWindows(d);
     computeSummary(d);
     for (const auto& n : r.notes) d.warnings.push_back({"FW_NOTE", n});
@@ -176,6 +203,14 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
         out.push_back("DESYNC TICKS: a moved click can survive while LATER recorded ticks stop working. Such a tick is counted when the run survives this click and the next one (the "
                       "next click where it was recorded, or moved by a few ticks), in every mode. The click is flagged DESYNC and the note of its window lists the ticks. A desync tick "
                       "does not mean that the rest of the recording still works. The setting 'Count desync ticks' turns this off.");
+    if (!r->warp.empty()) {
+        out.push_back("TIME WARP: this level has one, so a number with a decimal point is the window in REAL time, in frames of 1/240 s: every passing tick counts 1 / time warp (at the "
+                      "warp that tick has in your unmoved run). The ticks and the milliseconds are written beside it. The counters, colours, tightest and average windows use the "
+                      "real time, rounded to a whole frame for the counter lines. A window without a time warp is a whole number of ticks, as before.");
+        if (std::any_of(r->warp.begin(), r->warp.end(), [](const fw::WarpSpan& s) { return s.warp < 1.f && isWarped(s.warp); }))
+            out.push_back("BELOW 1x, NOT CONFIRMED: part of this level runs slower than 1x, and there a tick is counted as 1 / time warp frames by definition. The game may run 240 physics "
+                          "steps a second there anyway, which would make those numbers too large. Check one against a screen recording before relying on it.");
+    }
     if (r->header.options.tapRule && !r->tapSeqs.empty())   // asked for and applied to at least one input (a game that cannot report the mode applies it to none)
         out.push_back("TAP RULE: in the cube, UFO, ball, spider and swing modes a click answers one press with one action and the release does nothing, so only the PRESS is measured, "
                       "with the press moving alone (every other click stays where it was recorded), and the release gets no window, no ring and no count. A press cannot pass its own "

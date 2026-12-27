@@ -15,5 +15,8 @@ struct Sample {
     int mode1 = 0;            // vehicleCode(): 0 cube, 1 ship, 2 ufo, 3 ball, 4 wave, 5 robot, 6 spider, 7 swing; +8 upside down, +16 sideways
     // v0.4.12: the hidden state of the game at the same moment (analysis/Ext.hpp); null = not read. Shared and immutable, so copying a Sample stays cheap. Never compared by the gate.
     std::shared_ptr<const Ext> ext = nullptr;
+    // v0.5.2: m_gameState.m_timeWarp at the same moment. Never compared (the state hash covers it) and never written to a .gdfwr file sample by sample: the analysis
+    // keeps the baseline's warp as a timeline in the result (analysis/TimeWarp.hpp).
+    float timeWarp = 1.f;
 };
 }  // namespace gdfwr

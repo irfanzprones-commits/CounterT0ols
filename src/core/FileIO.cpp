@@ -379,6 +379,7 @@ LoadResult parse(const uint8_t* data, size_t n) {
         f.analysis = makeLegacyView(*f.fw, makeActions(finalRunEvents(f.macro)), vo);
         res.loadWarnings.push_back({std::string(code::FwViewRebuilt), "the per-click view was rebuilt from the stored measurement"});
     }
+    if (f.fw && f.analysis && !f.fw->stale && !f.analysis->stale) annotateTimeWarp(*f.analysis, *f.fw);   // v0.5.2: the real-time widths are not in the view section
     res.file = std::move(f);
     res.ok = true;
     return res;

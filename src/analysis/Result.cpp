@@ -23,6 +23,18 @@ int WindowRecord::effectiveTicks() const {
     return p ? p->ticks() : 0;
 }
 
+WindowTime ResultStore::headlineTime(const WindowRecord& w) const {
+    if (w.headlineTicks() == 0) return {};
+    const Interval p = *w.primaryRaw();
+    const int action = w.tick + w.rawOrigin;                 // raw offsets count from the tick at which the recorded press acts
+    return windowTime(warp, action + p.lo, action + p.hi);
+}
+WindowTime ResultStore::effectiveTime(const WindowRecord& w) const {
+    if (w.effectiveTicks() == 0) return {};
+    const Interval p = *w.primaryEffective();
+    return windowTime(warp, w.tick + p.lo, w.tick + p.hi);
+}
+
 int WindowRecord::desyncTicks() const {
     if (headlineTicks() == 0) return 0;
     const Interval p = *primaryRaw();

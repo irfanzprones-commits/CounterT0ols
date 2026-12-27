@@ -57,6 +57,41 @@ static toy::Level threeSpikes() { toy::Level l; l.endX = 450; l.spikes = {{150, 
 static std::vector<fw::InputEvent> threeJumps() { return {th::press(142, 0), th::release(150, 1), th::press(242, 2), th::release(250, 3), th::press(342, 4), th::release(350, 5)}; }
 static std::string mapText(const std::string& m) { return m; }
 
+// ---- v0.5.2: time warp on the rings, the counters, the summary and after loading a file -------------------------------------------------------
+TEST(time_warp_reaches_the_view_the_rings_and_a_loaded_file) {
+    toy::Game plainGame; plainGame.lvl = threeSpikes();
+    const Measured plain = measure(plainGame, threeJumps(), 450);
+    toy::Game g; g.lvl = threeSpikes(); g.lvl.warps = {{0, 4.f}, {200, 1.f}};      // the first click at 4x, the two others at 1x
+    Measured m = measure(g, threeJumps(), 450);
+    const auto &a = *m.file.analysis, &p = *plain.file.analysis;
+    CHECK_EQ(a.clicks.size(), size_t(3));
+    const WindowResult &fast = a.clicks[0].in, &slow = a.clicks[1].in;
+    CHECK(fast.analysed && fast.window() == p.clicks[0].in.window() && fast.warped() && std::fabs(fast.frames() - fast.window() / 4.0) < 1e-9);
+    CHECK(!slow.warped() && slow.frames() == double(slow.window()) && slow.framesClass() == slow.window());
+    CHECK(!p.clicks[0].in.warped());
+    CHECK(std::fabs(a.summary.avgInput - (fast.frames() + a.clicks[1].in.frames() + a.clicks[2].in.frames()) / 3.0) < 1e-9);
+    CHECK_EQ(a.summary.tightestInput.size(), size_t(1));
+    CHECK(!a.summary.tightestInput.empty() && a.summary.tightestInput[0] == 0);   // the same ticks as the others, a quarter of the time
+    const ReplayPlan plan = buildReplayPlan(m.file), plainPlan = buildReplayPlan(plain.file);
+    CHECK(plan.numbers && plan.rings.size() == plainPlan.rings.size());
+    const ReplayRing &r0 = plan.rings[0], &q0 = plainPlan.rings[0];
+    CHECK(r0.known && r0.ticks == fast.window() && std::fabs(r0.frames - fast.frames()) < 1e-9 && r0.window == fast.framesClass() && r0.width == r0.frames);
+    CHECK(ringLabel(r0) == fw::framesText(fast.frames()) + (r0.plus ? "+" : ""));
+    CHECK(q0.frames == 0 && q0.ticks == 0 && ringLabel(q0) == std::to_string(q0.window) + (q0.plus ? "+" : ""));
+    CHECK(plan.rings[2].frames == 0 && plan.rings[2].window == plainPlan.rings[2].window);
+    CHECK_EQ(realTimeLevelTicks(plain.file), 450);
+    CHECK_EQ(realTimeLevelTicks(m.file), 300);                                       // 200 ticks at 4x = 50 frames, then 250 at 1x
+    bool said = false, slowSaid = false;
+    for (const auto& l : explainLines(&*m.file.fw)) { said = said || l.rfind("TIME WARP", 0) == 0; slowSaid = slowSaid || l.rfind("BELOW 1x", 0) == 0; }
+    CHECK(said && !slowSaid);
+    for (const auto& l : explainLines(&*plain.file.fw)) CHECK(l.rfind("TIME WARP", 0) != 0);
+    // the view section does not hold the real time: loading puts it back from the measurement
+    const auto bytes = serialize(m.file);
+    const LoadResult back = parse(bytes.data(), bytes.size());
+    CHECK(back.ok && back.file.analysis && back.file.analysis->clicks.size() == 3);
+    if (back.ok && back.file.analysis) CHECK(std::fabs(back.file.analysis->clicks[0].in.rtFrames - fast.rtFrames) < 1e-9);
+}
+
 // ---- the real-playback gate -------------------------------------------------------------------------------------------------------------------
 static RealTrace traceFrom(const std::vector<Sample>& samples, uint64_t macroHash, int64_t level, TraceEnd end, size_t extra = 30, int shift = 0) {
     RealTrace t;

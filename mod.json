@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.1-alpha.1",
+	"version": "v0.5.2-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -370,6 +370,12 @@
 			"name": "Ring stays in the level",
 			"description": "On (default): a ring is fixed in the level at the place of the click or release and scrolls away with the level. Off: it stays where it appeared on the screen until it has faded. A release-insensitive action is not shown.",
 			"default": true
+		},
+		"ring-timewarp-detail": {
+			"type": "bool",
+			"name": "Time warp: show ms and ticks under the ring",
+			"description": "A window that a time warp touches is shown on its ring in REAL time (frames of 1/240 s, with a decimal point). On: a second line under that ring gives the milliseconds and the physics ticks. Rings without a time warp are not affected. Off by default.",
+			"default": false
 		},
 		"ring-style": {
 			"type": "string",
