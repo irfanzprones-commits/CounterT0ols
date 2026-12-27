@@ -1,3 +1,13 @@
+# 0.5.4 - dash orbs: the press is judged up to its release
+**Not run in Geometry Dash** (toy game; a small model of level "dua1" fitted to the 0.5.3 result files; glue syntax check against stubs).
+- **The report.** A dash press shows 4 ("dua1", press 172, release 332: ticks 169 to 172) while the dash can be taken from tick 167 to 188.
+- **Cause.** Not the hold and not the restore: the release already stayed at 332 and every trial runs from 0%. Each tick of press moves the height at which the release lets go (about 1.03 units a tick at this orb), and what follows the release only allows 4 of those heights.
+- **Dash press rule.** A dash press that fails the run to the end counts when, with the release where it was recorded, the run is alive up to the release and still dashing. It is marked DESYNC. Applies with 'Count desync ticks' on or off.
+- **What the number means now.** It is what the DASH allows. It does not say that the level can be finished with the release left where it was; the note lists the ticks where it cannot.
+- **Misses.** A press that does not take the dash (the player only jumps) is not counted by this check.
+- **Old results** hold the narrow window: run Analyze again (dash presses are never taken over from an older result).
+- **Unchanged.** Dash releases, every other click, the file format.
+
 # 0.5.3 - dash orbs: the release is measured
 **Not run in Geometry Dash** (simulated dash orbs in the toy game; glue syntax check against stubs).
 - **The fault.** The tap rule dropped every release in cube, UFO, ball, spider and swing, including the release that ends a dash.

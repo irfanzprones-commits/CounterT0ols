@@ -41,6 +41,12 @@ Outcome judge(const JudgeContext& cx, const TrialReport& rep) {
         o.note = describeRouteDiff(d);
         return o;
     }
+    // A run that stays alive without dashing (the press missed the orb and the player only jumped) is not this click.
+    if (cx.dashTick >= 0 && !(size_t(cx.dashTick) < rep.samples.size() && (rep.samples[size_t(cx.dashTick)].dashing & cx.dashMask))) {
+        o.verdict = Verdict::Diverged;
+        o.note = "the player is not dashing at tick " + std::to_string(cx.dashTick) + ": this press does not take the dash";
+        return o;
+    }
     // 3 / 4 / 5. how far the run is proven
     switch (rep.end) {
         case Termination::Rejoined:

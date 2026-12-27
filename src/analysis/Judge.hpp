@@ -36,6 +36,8 @@ struct JudgeContext {
     const BaselineRecord* base = nullptr;
     int lastChangedTick = 0;             // the last tick at which this trial's inputs can differ from the baseline's (the old AND the new tick of a moved input)
     int physAt = -1;                     // extract the physics hash at the start of this tick from the report (-1 = none)
+    int dashTick = -1;                   // the dash press check: the run must be dashing at the start of this tick (-1 = not asked). Needs TrialRequest::wantTrace.
+    uint8_t dashMask = 0;                // ... which players count (Sample::dashing)
 };
 Outcome judge(const JudgeContext& cx, const TrialReport& rep);
 

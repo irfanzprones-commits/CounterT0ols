@@ -204,8 +204,11 @@ void Engine::prepareSearch() {
             ticks += (ticks.empty() ? "" : ", ") + std::to_string(inputs_[i].tick) + "-" + std::to_string(inputs_[r].tick);
         }
         opt_.search.dashInputs.assign(dash.begin(), dash.end());
-        if (!dash.empty()) store_.notes.push_back("Dash orb rule: the releases of these clicks are measured, and press and release each move alone (ticks " + ticks + ").");
+        if (!dash.empty()) store_.notes.push_back("Dash orb rule: the releases of these clicks are measured, and press and release each move alone (ticks " + ticks +
+                                                  "). A dash press counts up to its release; ticks that fail only later are marked DESYNC.");
     }
+    // a dash press window of 0.5.3 was judged to the end of the level (no dash press rule): it is never taken over
+    auto oldDashPress = [&](const WindowRecord& r) { return r.edge == Edge::Press && dash.count(r.seq) && r.note.find(kDashPressNote) == std::string::npos; };
     // The tap rule: which inputs are applied in a tap mode (the route of the baseline says so). A release among them is not measured; a press among them is measured alone.
     if (opt_.tapRule) {
         if (!env_.reportsMode) {
@@ -237,6 +240,7 @@ void Engine::prepareSearch() {
         for (const auto& r : resume_->records) {
             if (r.input >= inputs_.size() || !inRange(r.input)) continue;
             if (dash.count(r.seq) && resume_->isTap(r.seq)) continue;                    // measured before the dash orb rule: measure again
+            if (oldDashPress(r)) continue;                                               // measured before the dash press rule
             if (r.status != Status::Exact && r.status != Status::AtLeast) continue;     // Dead is found again by the dead phase; Unknown / Unstable are measured again
             store_.records.push_back(r);
             resumedInputs_.insert(r.input);
@@ -247,7 +251,7 @@ void Engine::prepareSearch() {
     if (carry_ && carry_->inputs == inputs_ && carry_->header.baselineDigest == baseline_->digest() && carry_->header.options == store_.header.options) {
         int kept = 0;
         for (const auto& r : carry_->records) {
-            if (r.input >= inputs_.size() || inRange(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq))) continue;
+            if (r.input >= inputs_.size() || inRange(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq)) || oldDashPress(r)) continue;
             store_.records.push_back(r);
             kept++;
         }

@@ -3,6 +3,9 @@
 Target: **Geometry Dash 2.2091**, **Geode SDK 6.2.0** (as `mod.json` requires; Geode CLI 4.0.0 or newer). Language: C++23.
 Concept and specification: the owner. Specification review and this implementation: Claude.
 
+## What changed in 0.5.4 (the report: a dash orb press shows 4, the dash itself allows about 22)
+**Not run in Geometry Dash.** A dash press is now judged up to its release; see `changelog.md`, "0.5.4". Ticks that take the dash but fail with the release left where it was are counted and flagged DESYNC.
+
 ## Build
 ```
 geode sdk install

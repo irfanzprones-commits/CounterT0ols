@@ -61,6 +61,14 @@
 // the inputs: a press cannot pass its own release (that would be another macro). From the offset at which it would (tau >= the hold) the release is moved along with it
 // by the same amount, so the window is not cut off at the release. Everything else (the neighbours, the buffer exception, the confirmation runs) works as before.
 //
+// THE DASH PRESS RULE (v0.5.4; part of the dash orb rule). The tick of a dash press decides where the dash starts and therefore WHERE the recorded release lets the player
+// go: every tick of press moves that point (by the slope of the orb). What has to be passed after the release then allows far fewer press ticks than the dash itself does
+// (report "dua1": 4 ticks, 169 .. 172, although the dash clears its obstacles from 167 on). Those obstacles belong to the release, which has its own window. So a dash
+// press that fails the run to the end of the level is checked again: with the release where it was recorded, it counts when the run is alive and on route up to and
+// including the release tick AND the player is still dashing at the last tick at which the recorded run dashed. Such a tick is marked SampleFlag::Desync (the click works,
+// the recording does not hold after it). It does not say that the level can be finished from there. This check takes the place of the desync rule for a dash press, and
+// is made whether or not the desync rule is on. Every pass of a dash press is confirmed to the end of the level, so that the two kinds are told apart.
+//
 // THE DESYNC RULE (v0.4.16; SearchOptions::desync, EngineOptions::desyncRule): the DOWNSTREAM SURVIVAL CHECK, in every mode. Moving a tick can leave the run a little off the
 // recorded one, so that LATER recorded ticks stop working although the moved click itself survives. Such an offset is not a failure of this click. With the rule on, an offset
 // that fails the normal search (or passes screening and fails the run to the end) is checked again:
@@ -82,6 +90,9 @@
 #include "Result.hpp"
 
 namespace gdfwr::fw {
+
+// In the note of every dash press window that was judged by the dash press rule. A window without it was made before the rule and is measured again.
+inline constexpr const char* kDashPressNote = "dash press: judged up to its release";
 
 enum class HorizonPolicy : uint8_t { Screen = 0, ConfirmEdges = 1, Thorough = 2 };
 const char* horizonPolicyName(HorizonPolicy p);
@@ -122,7 +133,7 @@ struct Query {
     bool repeat = false;          // an identical re-run (stability)
     bool remove = false;          // the comparison run without this click
     int partnerTau = kPartnerSameAsTau;   // linked model: how far the PARTNER moves in this trial (the wave rule moves it by its own offset)
-    bool desync = false;          // a downstream survival check: the input moves by tau, the NEXT input by nextShift
+    bool desync = false;          // a downstream survival check: the input moves by tau, the NEXT input by nextShift. For a dash press: the dash press check, nothing else moves
     int nextShift = 0;
 };
 
@@ -220,6 +231,8 @@ private:
     bool diesTheSame(int tau, int shift) const;                    // an earlier run already shows that this check cannot pass
     void noteFailure(const Query& q, const Outcome& o);
     bool beginDesyncCheck(int tau);                                // true: a check is now pending
+    bool dashPress() const { return dashTick_ >= 0; }              // the dash press rule applies to this input
+    bool beginDashCheck(int tau);
     std::optional<Query> nextDesyncQuery();
     void acceptDesync(const Query& q, const Outcome& o);
     std::optional<int> nextConfirm() const;
@@ -246,6 +259,9 @@ private:
     int checkTau_ = 0;
     bool tapPress_ = false;                       // the press is applied in a tap mode (SearchOptions::tapPresses)
     bool dash_ = false;                           // the input belongs to a dash orb click (SearchOptions::dashInputs)
+    int releaseTick_ = -1;                        // dash press: the recorded tick of its release
+    int dashTick_ = -1;                           // dash press: the last tick up to the release at which the baseline dashes; -1 = not a dash press
+    uint8_t dashMask_ = 0;                        // dash press: the players whose dash counts
     int holdTicks_ = 0;                           // tap press: ticks between the press and its release; from this offset on the release moves along
     int strictReachLate_ = 0;                     // how far this input alone could move later (the reach of the strict model)
     int bufferedOrigin_ = 0;                      // > 0: the press waits this many ticks in the buffer and is measured on its own (see standAloneIfBuffered)
