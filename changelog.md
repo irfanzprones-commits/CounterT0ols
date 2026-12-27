@@ -1,3 +1,11 @@
+# 0.5.1 - time warp: one tick is one physics step
+**Not run in Geometry Dash** (Geode-free suites against a toy game and a fake game; glue syntax check against stubs; the step count was also checked against the clock values of one real time-warp playback).
+- **The fault.** Under a time warp the game's level clock runs slower (or faster) than the steps: at warp 1.36 a step adds 1/1.36 of a tick. Recording and Replay numbered ticks from the clock, so two steps could get the same number. Analyze numbered them by counting steps. At warp 1 the two agree; under a warp the inputs landed on the wrong steps.
+- **The rule.** One tick = one physics step, at every time warp, for recording, Replay, Analyze, snapshots and Practice Mode checkpoints (`src/core/StepClock.hpp`). Without a time warp the numbers are the same as before.
+- **Old recordings.** A macro recorded by 0.5.0 or older still works on a level without a time warp. Where a time warp appears, Replay and Analyze stop and ask you to **record it again**: its tick numbers cannot be turned into step numbers. Imported macros are not affected.
+- **Also fixed.** At time warp 2 and above the silent replay would have taken a normal step for a lost one. In display-frame stepping, a frame in which a trigger changed the time warp would have been refused.
+- **Not measured.** What the game does at a time warp below 1.
+
 # 0.5.0 - click list with Remove and Verify, custom ring sound, Recordings panel
 **Not run in Geometry Dash** (Geode-free suites against a toy game and a fake game; glue syntax check against stubs).
 - **Edit clicks** now lists every press and release with its tick and ring label, 7 to a page. **Remove** takes a press and its release out together; **Restore** brings them back. An edit still makes the result STALE, so the rings in the list read "?" until you analyze again.

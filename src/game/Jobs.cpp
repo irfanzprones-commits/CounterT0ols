@@ -85,6 +85,7 @@ bool startReplay(PlayLayer* pl, std::string& err) {
     S.replay = ReplayState{};
     S.replay.plan = std::move(plan);
     S.replay.events = gdfwr::finalRunEvents(S.file->macro);
+    S.replay.oldTicks = !gdfwr::ticksCountSteps(S.file->header.origin == gdfwr::Origin::Imported, S.file->header.modVersion);   // v0.5.1
     closePauseMenu();
     if (pl->m_isPracticeMode) pl->togglePracticeMode(false);
     pl->removeAllCheckpoints();
@@ -305,6 +306,11 @@ int replayPre(PlayLayer* pl, int tick, float dt, bool isHalfTick, bool isLastTic
         R.started = true;
         if (R.staleSkipped > 0)
             log::info("GDFWR: {} call(s) after the restart still carried the level clock of the run before it (first at tick {}) and were not part of the playback", R.staleSkipped, R.staleFirstTick);
+    }
+    if (R.oldTicks && gdfwr::isWarped(pl->m_gameState.m_timeWarp)) {   // v0.5.1: going on would apply the inputs at the wrong steps
+        const std::string why = "Replay stopped at tick " + std::to_string(tick) + ": " + gdfwr::kOldTicksText;
+        stopReplay(why.c_str(), gdfwr::TraceEnd::Left);
+        return -1;
     }
     probeRealTick(pl, tick, isHalfTick, isLastTick);               // 0. (v0.4.4, reads only) the collision machinery at the START of the tick, before anything of it is applied
     int idx = replayBegin(pl, tick, dt, isHalfTick, isLastTick);   // 1. the state at the START of the tick, before anything of this tick is applied

@@ -13,6 +13,7 @@
 #include "core/Metrics.hpp"
 #include "core/Model.hpp"
 #include "core/Session.hpp"
+#include "core/StepClock.hpp"
 #include "core/Trace.hpp"
 
 #ifndef GDFWR_VERSION
@@ -153,6 +154,7 @@ std::string describeProbeKnobs(SilentCfg const& c, SilentCfg const* base);   // 
 
 struct ReplayState {
     bool active = false;
+    bool oldTicks = false;            // v0.5.1: the macro's ticks are not step counts (recorded by 0.5.0 or older): a time warp ends the playback
     bool started = false;             // v0.4.7: the first processCommands call after the restart has been seen with a tick near 0 (until then nothing of the macro is fed, see replayPre)
     int staleSkipped = 0;             // v0.4.7: calls that were skipped because the level clock still showed the tick of the run before the restart
     int staleFirstTick = -1;
@@ -280,6 +282,7 @@ struct State {
     int lastTick = -1;
     double lastLevelTime = -1;
     bool justReset = true;
+    gdfwr::StepClock stepClock;   // v0.5.1: the tick of the play layer (core/StepClock.hpp); read through tickOf()
     // TPS watch (v0.3.7: core/Session.hpp TpsWatch): only whole ticks are compared, and the TPS is only called changed after kTpsConfirmSteps odd steps in a row
     gdfwr::TpsWatch tpsWatch;
     float fpsAvg = 60.f, fpsMin = 1000.f;

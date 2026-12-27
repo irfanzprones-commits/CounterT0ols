@@ -7,7 +7,11 @@
 
 namespace gdfwr::game {
 
-int tickOf(GJBaseGameLayer* l);                 // [BINDING] m_gameState.m_levelTime
+int tickOf(GJBaseGameLayer* l);                 // v0.5.1: physics steps since the level start (core/StepClock.hpp). [BINDING] m_gameState.m_levelTime / m_timeWarp
+void observeStep(GJBaseGameLayer* l);           // v0.5.1: at the START of every whole step of the play layer, before anything asks for its tick
+void markCheckpoint(CheckpointObject* cp);      // v0.5.1: a checkpoint of the person's was stored: note its tick
+void noteLevelReset(PlayLayer* pl);             // v0.5.1: after the game's resetLevel: a loaded checkpoint brings its tick back
+int checkpointTick(CheckpointObject* cp);       // v0.5.1: the tick of a checkpoint
 bool holding(PlayerObject* p);                  // [BINDING] m_holdingButtons
 bool holdMode(PlayerObject* p);                 // v0.4.8 [BINDING] m_isShip / m_isDart: a mode in which the button is a HOLD (what a pause released must be pressed again)
 bool isTwoPlayer(GJBaseGameLayer* l);           // [BINDING] m_levelSettings->m_twoPlayerMode

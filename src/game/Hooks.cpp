@@ -52,6 +52,7 @@ class $modify(GdfwrBaseLayer, GJBaseGameLayer) {
     // GD 2.2081: the game passes isHalfTick / isLastTick; the hook just forwards them untouched.
     void processCommands(float dt, bool isHalfTick, bool isLastTick) {
         auto& S = G::State::get();
+        if (!isHalfTick && isThePlayLayer(this)) G::observeStep(this);   // v0.5.1: count this step before anything asks for its tick
         if (S.sim.active || !isThePlayLayer(this)) {
             if (S.sim.active && isThePlayLayer(this)) {
                 S.simCalls.note(dt, isHalfTick, isLastTick);   // v0.3.2: only counted, for the report on the silent replay (Phase 2)
@@ -101,6 +102,8 @@ class $modify(GdfwrBaseLayer, GJBaseGameLayer) {
 class $modify(GdfwrPlayLayer, PlayLayer) {
     void setupHasCompleted() {
         PlayLayer::setupHasCompleted();
+        G::State::get().stepClock.clear();        // v0.5.1: nothing of another level's clock
+        G::State::get().stepClock.clearMarks();
         G::dropReplayHud();   // v0.4.8: a level that is set up has no playback: no ring display of an earlier one may be in this scene
         if (m_uiLayer) m_uiLayer->addChild(gdfwr::ui::RecHud::create(), 100);
     }
@@ -117,6 +120,7 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         else G::dropReplayHud();   // v0.4.7: no playback is running, so no ring of an earlier one may be on screen in the new attempt (end screen "Replay", death, restart)
         if (S.session.unfinished()) S.session.noteFps(S.fpsAvg, S.fpsMin);
         PlayLayer::resetLevel();
+        G::noteLevelReset(this);   // v0.5.1: a loaded checkpoint brings its tick back
         int after = G::tickOf(this);
         S.fpsMin = 1000.f;
         S.justReset = true;
@@ -185,6 +189,7 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
     void storeCheckpoint(CheckpointObject* cp) {
         PlayLayer::storeCheckpoint(cp);
         auto& S = G::State::get();
+        if (!S.sim.active) G::markCheckpoint(cp);   // v0.5.1: also outside a recording (Analyze reads the tick of the latest checkpoint)
         if (S.sim.active || !S.session.unfinished()) return;
         S.session.onCheckpointCreated(reinterpret_cast<uint64_t>(cp), G::tickOf(this), G::holdState(this, S.session.impliedHold()),
                                       m_player1->getPositionX(), m_player1->getPositionY());

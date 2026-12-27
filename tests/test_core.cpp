@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 
+#include "core/StepClock.hpp"
 #include "core/Analysis.hpp"
 #include "core/FileIO.hpp"
 #include "core/Formats.hpp"
@@ -1395,6 +1396,60 @@ TEST(clicks_listing_and_synthetic_last_release) {
     g.macro.events[3].flags |= EventFlag::Synthetic;           // a synthetic LAST release means "the run ends while holding"
     auto cg = listClicks(makeActions(finalRunEvents(g.macro)));
     CHECK_EQ(cg[1].release, -1);
+}
+
+// ---- v0.5.1: the time rule (core/StepClock.hpp) --------------------------------------------------------------------------------------------------------------
+TEST(step_clock_counts_steps_not_level_time) {
+    // the clock values of a real playback at time warp 1.36 (trace of level "Unnamed 85"): one tick at warp 1, then 1/1.36 of a tick per step
+    StepClock c;
+    double t = 0;
+    float warp = 1.f;
+    for (int step = 0; step < 2000; step++) {
+        CHECK_EQ(c.indexOf(t), step);
+        c.observe(t, warp);
+        CHECK_EQ(c.indexOf(t), step);                                   // during the step
+        const double dt = StepClock::stepSeconds(warp);
+        CHECK_EQ(c.indexOf(t + dt), step + 1);                          // after it, before the next one is seen
+        t += dt;
+        warp = 1.36000001f;
+    }
+    CHECK_EQ(c.indexOf(0), 0);                                          // restart
+    c.observe(0, 1.f);
+    CHECK_EQ(c.indexOf(StepClock::stepSeconds(1.f)), 1);
+}
+TEST(step_clock_is_the_old_rule_at_time_warp_1) {
+    StepClock c;
+    double t = 0;
+    for (int step = 0; step < 100000; step++) {
+        c.observe(t, 1.f);
+        if (c.indexOf(t) != int(std::llround(t * 240.0))) { CHECK(false); break; }
+        t += 1.0 / 240.0;
+    }
+    c.observe(t + 4.0 / 240.0, 1.f);                                    // steps that were not seen are still counted
+    CHECK_EQ(c.indexOf(t + 4.0 / 240.0), int(std::llround((t + 4.0 / 240.0) * 240.0)));
+}
+TEST(step_clock_checkpoints) {
+    StepClock c;
+    c.observe(1.0, 1.36f);
+    c.mark(7, 1.0);
+    int tick = 0;
+    CHECK(c.markedTick(7, 1.0, tick)); CHECK_EQ(tick, 240);
+    CHECK(!c.markedTick(7, 2.0, tick));                                 // the address was reused for another checkpoint
+    CHECK(!c.markedTick(8, 1.0, tick));
+    c.rebase(500, 2.0, 1.36f);
+    CHECK_EQ(c.indexOf(2.0), 500);
+    CHECK_EQ(c.indexOf(2.0 + StepClock::stepSeconds(1.36f)), 501);
+    c.clearMarks();
+    CHECK(!c.markedTick(7, 1.0, tick));
+}
+TEST(which_recordings_count_steps) {
+    CHECK(!ticksCountSteps(false, "0.5.0-alpha.1"));
+    CHECK(!ticksCountSteps(false, "v0.4.9"));
+    CHECK(ticksCountSteps(false, "0.5.1-alpha.1"));
+    CHECK(ticksCountSteps(false, "v0.6.0"));
+    CHECK(ticksCountSteps(false, "1.0.0"));
+    CHECK(ticksCountSteps(false, "test"));
+    CHECK(ticksCountSteps(true, "0.4.0"));                              // an import: the other bot's frames are steps
 }
 
 int main() {

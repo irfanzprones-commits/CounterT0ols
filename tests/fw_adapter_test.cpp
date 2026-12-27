@@ -67,6 +67,7 @@ struct FakeGame : PlayLayer {
     int liftUnlessRebuiltFrom = -1;         // v0.4.10: from this tick on the player is 30 units higher unless the game has rebuilt its active-object list (m_resetActiveObjects) at least once in this run:
                                             // a quirk that only the silent set-up "active list rebuilt in every step" cures, whatever the way of stepping
     bool listRebuilt = false;
+    std::vector<std::pair<int, float>> warps;   // v0.5.1: {step, time warp}: a trigger that is hit in that step (the step itself still has the old warp)
     int clockChangeTick = -1;               // from this tick on a step moves the level clock by TWO ticks (a TPS bypass switched on mid-run)
     bool endFlag = false;                   // the game's own end-of-level flag is set when the portal is reached (instead of only the position rule)
     std::vector<std::pair<int, bool>> buttonLog;   // (world tick at the call, down)
@@ -102,6 +103,7 @@ struct FakeGame : PlayLayer {
         icon.m_actionElapsed = 0; icon.m_runningActions = 0; spinShipTick = -1;
         m_damageVerified = false;                           // v0.4.5: the real game starts every run unverified
         m_gameState.m_levelTime = 0;
+        m_gameState.m_timeWarp = 1.f;
         m_started = true;
         m_levelEndAnimationStarted = false;
         p1.setPositionX(x); p1.setPositionY(20); p1.m_holdingButtons.clear(); p1.m_yVelocity = 0;
@@ -174,18 +176,22 @@ struct FakeGame : PlayLayer {
             if (tick > spinPortalTick || turned < 200.0 || turned > 260.0) { p1.m_isShip = true; spinShipTick = tick; }
         }
         if (tick == dualAtTick) { m_gameState.m_isDualMode = true; m_player2 = &p2; p2.m_isBall = true; p2.setPositionX(x); p2.setPositionY(20); }
-        m_gameState.m_levelTime += (clockChangeTick >= 0 && tick >= clockChangeTick) ? 2.0 / 240.0 : 1.0 / 240.0;
+        // v0.5.1: the level clock is real time. Above warp 1 a step adds 1/(240 * warp) s (measured); below 1 it is assumed to add warp / 240 s.
+        const float tw = m_gameState.m_timeWarp;
+        m_gameState.m_levelTime += ((clockChangeTick >= 0 && tick >= clockChangeTick) ? 2.0 / 240.0 : 1.0 / 240.0) * double(std::min(tw, 1.f / tw));
+        for (auto const& w : warps) if (w.first == tick - 1) m_gameState.m_timeWarp = w.second;   // tick already counts the step that was just taken
         p1.setPositionX(x); p1.setPositionY(float(std::min(tick - lastPress, 20)) + (((framePortalX >= 0.f || spinPortalTick >= 0) && p1.m_isShip) ? 50.f : 0.f) + ((liftUnlessRebuiltFrom >= 0 && tick >= liftUnlessRebuiltFrom && !listRebuilt) ? 30.f : 0.f)); p1.m_yVelocity = 0;   // (v0.4.9: the ship portal of the display-frame tests lifts the player: the run differs in its samples, not only in its route)
         if (endFlag && x >= portalX) m_levelEndAnimationStarted = true;
     }
-    void processCommands(float, bool, bool) override { G::simPre(this, tick); step(); G::simPost(this); }   // simPre / simPost: what the processCommands hook of the mod does
+    void processCommands(float, bool, bool) override { G::observeStep(this); G::simPre(this, G::tickOf(this)); step(); G::simPost(this); }   // what the processCommands hook of the mod does
     void update(float dt) override {                                                              // as the real game: round(dt * 240) steps, each through processCommands
-        int n = int(std::lround(double(dt) * 240.0));
+        int n = int(std::lround(double(dt) * 240.0 / std::min(1.0, double(m_gameState.m_timeWarp))));
         if (stepOnTinyDt && n < 1) n = 1;
         updateCalls++;
         mgrAtUpdate.push_back(cocos2d::CCActionManager::time());
         for (int i = 0; i < n; i++) {
-            G::simPre(this, tick);
+            G::observeStep(this);
+            G::simPre(this, G::tickOf(this));
             step();
             G::simPost(this);
             if (G::State::get().sim.dead) break;
@@ -2196,7 +2202,156 @@ static void testTheJobStartsFromThePersonsCheckpointAndPutsItBack() {
     std::filesystem::remove_all(dir);
 }
 
+// ---- v0.5.1: time warp. One tick is one physics step for the Replay, for a recording and for Analyze --------------------------------------------------------
+
+static void testEveryStepHasItsOwnTickAtEveryTimeWarp() {
+    for (float warp : {1.0f, 1.28f, 1.36f, 2.0f, 2.5f, 0.7f, 0.5f}) {
+        for (auto mode : {G::StepMode::Direct, G::StepMode::Update}) {
+            Rig r;
+            G::State::get().stepMode = mode;
+            G::State::get().stepOwnClock = true;
+            G::State::get().stepFix = true;
+            r.game.warps = {{0, warp}, {400, 1.0f}, {600, warp}};   // on, off, on again, with inputs on both sides of each change
+            r.game.obstacles = {{230, 161, 170}, {730, 700, 700}};
+            auto in = macro({{165, 1}, {180, 0}, {401, 1}, {402, 0}, {700, 1}, {701, 0}});
+            r.sim.environment();
+            r.game.buttonLog.clear();
+            const auto rep = run(r.sim, in, full(), 1);
+            CHECK(rep.end == F::Termination::LevelEnd && rep.endTick == 999);
+            CHECK_EQ(rep.samples.size(), size_t(1000));
+            for (size_t t = 0; t < rep.samples.size(); t += 37) CHECK_EQ(rep.samples[t].x1, float(t));
+            std::vector<std::pair<int, bool>> want;
+            for (auto const& e : in) want.push_back({int(e.tick), e.edge == F::Edge::Press});
+            CHECK(r.game.buttonLog == want);                                   // every input at exactly its step
+            CHECK_EQ(G::tickOf(&r.game), r.game.tick);                         // the tick the mod reads is the step count of the game
+            CHECK((warp == 1.0f) == (std::fabs(r.game.m_gameState.m_levelTime * 240.0 - r.game.tick) < 1e-3));   // the time warp really was applied: the level clock is not the step count
+            CHECK_EQ(G::State::get().stepStats.forced, uint64_t(0));           // no step was taken for a lost one (a step moves less than half a tick at warp 2.5)
+        }
+    }
+}
+static void testAWindowIsTheSameUnderATimeWarp() {
+    std::vector<F::IntervalSet> found;
+    for (float warp : {1.0f, 1.28f, 0.5f}) {
+        Rig r;
+        r.game.warps = {{10, warp}};
+        r.game.obstacles = {{230, 161, 170}};
+        auto in = macro({{165, 1}, {180, 0}});
+        r.sim.environment();
+        F::EngineOptions o;
+        F::ResultHeader h; h.macroHash = 5;
+        F::Engine e(r.sim, in, o, h);
+        e.run();
+        CHECK(e.result().complete && e.result().records.size() == 2);
+        if (!e.result().records.empty()) found.push_back(e.result().records[0].effective);
+    }
+    CHECK_EQ(found.size(), size_t(3));
+    for (auto const& w : found) CHECK((w == F::IntervalSet::fromPieces({{-4, 5}})));
+}
+static void testARunFromASnapshotUnderATimeWarpKeepsItsTicks() {
+    Rig r;
+    r.game.m_isPracticeMode = true;
+    r.game.warps = {{50, 1.28f}};
+    r.game.obstacles = {{700, 601, 700}};
+    r.sim.environment();
+    auto in = macro({{300, 1}, {310, 0}, {650, 1}, {660, 0}});
+    auto a = full();
+    a.captureTicks = {500};
+    const auto base = run(r.sim, in, a, 1);
+    CHECK(base.end == F::Termination::LevelEnd);
+    auto b = full();
+    b.startTick = 500;
+    r.game.buttonLog.clear();
+    const auto from = run(r.sim, in, b, 2);
+    CHECK(from.end == F::Termination::LevelEnd && from.endTick == base.endTick);
+    CHECK_EQ(r.game.loads, 1L);
+    CHECK(from.hashes == std::vector<uint64_t>(base.hashes.begin() + 500, base.hashes.end()));
+    CHECK(r.game.buttonLog == (std::vector<std::pair<int, bool>>{{650, true}, {660, false}}));
+}
+// The REAL playback: what the processCommands hook does for every call (count the step, ask for its tick, replayPre), then the game's step.
+static std::vector<std::pair<int, bool>> playBack(FakeGame& g, std::vector<std::array<int, 2>> const& acts, bool oldTicks, int steps) {
+    auto& S = G::State::get();
+    g.resetLevelFromStart();
+    g.buttonLog.clear();
+    S.replay = G::ReplayState{};
+    S.replay.active = true;
+    S.replay.oldTicks = oldTicks;
+    for (auto a : acts) {
+        gdfwr::Event e; e.tick = e.editedTick = a[0]; e.type = a[1] ? gdfwr::EventType::Press : gdfwr::EventType::Release;
+        S.replay.events.push_back(e);
+    }
+    for (int i = 0; i < steps; i++) {
+        G::observeStep(&g);
+        if (S.replay.active) G::replayPre(&g, G::tickOf(&g), 0.f, false, false);
+        g.step();
+    }
+    return g.buttonLog;
+}
+static void testTheReplayFeedsEveryInputAtItsStepUnderATimeWarp() {
+    auto& S = G::State::get();
+    FakeGame g;
+    g.warps = {{0, 1.36f}, {300, 0.5f}, {500, 1.28f}};
+    const std::vector<std::array<int, 2>> acts = {{23, 1}, {41, 0}, {50, 1}, {58, 0}, {69, 1}, {79, 0}, {88, 1}, {98, 0}, {350, 1}, {351, 0}, {600, 1}, {601, 0}};
+    std::vector<std::pair<int, bool>> want;
+    for (auto a : acts) want.push_back({a[0], a[1] != 0});
+    CHECK(playBack(g, acts, false, 700) == want);
+    CHECK(S.replay.gaps == 0 && S.replay.late == 0);
+    // a macro of an old version stops at the first warped call, and is not stopped on a level without a time warp
+    CHECK(playBack(g, acts, true, 700).empty());
+    CHECK(!S.replay.active);
+    FakeGame plain;
+    CHECK(playBack(plain, acts, true, 700) == want);
+    CHECK(S.replay.active);
+    S.replay = G::ReplayState{};
+}
+static void testAnalyzeRefusesAnOldMacroOnlyUnderATimeWarp() {
+    for (float warp : {1.0f, 1.28f}) {
+        Rig r;
+        r.game.warps = {{10, warp}};
+        r.sim.environment();
+        r.sim.setOldTicks(true);
+        const auto rep = run(r.sim, macro({{100, 1}, {110, 0}}), full(), 1);
+        if (warp == 1.0f) CHECK(rep.end == F::Termination::LevelEnd);
+        else CHECK(rep.end == F::Termination::Invalid && rep.invalidWhy == gdfwr::kOldTicksText);
+    }
+}
+static void testAPracticeCheckpointKeepsItsTickUnderATimeWarp() {
+    auto& S = G::State::get();
+    FakeGame g;
+    S.stepClock.clear();
+    S.stepClock.clearMarks();
+    g.m_isPracticeMode = true;
+    g.warps = {{0, 1.36f}};
+    g.resetLevelFromStart();
+    auto go = [&](int n) { for (int i = 0; i < n; i++) { G::observeStep(&g); CHECK_EQ(G::tickOf(&g), g.tick); g.step(); } };
+    go(300);
+    auto* cp = g.createCheckpoint();                     // stored between two steps, as the storeCheckpoint hook sees it
+    g.checkpoints.addObject(cp);
+    G::markCheckpoint(cp);
+    CHECK_EQ(G::checkpointTick(cp), 300);
+    go(200);
+    g.resetLevel();                                      // the death: the game loads the checkpoint
+    G::noteLevelReset(&g);
+    CHECK_EQ(G::tickOf(&g), 300);
+    go(100);
+    g.resetLevelFromStart();                             // a restart from the beginning, then the checkpoint again (the shelf of an analysis does this)
+    go(20);
+    g.resetLevel();
+    G::noteLevelReset(&g);
+    CHECK_EQ(G::tickOf(&g), 300);
+    CHECK_EQ(G::checkpointTick(cp), 300);
+    go(50);
+    g.checkpoints.removeAllObjects();
+    S.stepClock.clear();
+    S.stepClock.clearMarks();
+}
+
 int main() {
+    testEveryStepHasItsOwnTickAtEveryTimeWarp();
+    testAWindowIsTheSameUnderATimeWarp();
+    testARunFromASnapshotUnderATimeWarpKeepsItsTicks();
+    testTheReplayFeedsEveryInputAtItsStepUnderATimeWarp();
+    testAnalyzeRefusesAnOldMacroOnlyUnderATimeWarp();
+    testAPracticeCheckpointKeepsItsTickUnderATimeWarp();
     testARunFromASnapshotIsTheSameAsTheRunFromTheStart();
     testTheJobStartsFromThePersonsCheckpointAndPutsItBack();
     testEnvironment();

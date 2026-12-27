@@ -72,10 +72,37 @@ void setHeld(PlayerObject* p, bool on) {
 
 // ---- tick / input ------------------------------------------------------------------------------------------------------------
 
-// [BINDING] m_gameState.m_levelTime: seconds of level time. One tick = 1/240 s (Part 1, 2.4).
+// v0.5.1: one tick = one physics step (core/StepClock.hpp says why the level time alone is not that). [BINDING] m_gameState.m_levelTime: seconds of level time.
 int tickOf(GJBaseGameLayer* l) {
     if (!l) return 0;
+    auto* pl = PlayLayer::get();
+    if (pl && static_cast<GJBaseGameLayer*>(pl) == l) return State::get().stepClock.indexOf(l->m_gameState.m_levelTime);
     return int(std::llround(l->m_gameState.m_levelTime * double(gdfwr::kTps)));
+}
+void observeStep(GJBaseGameLayer* l) {
+    if (l) State::get().stepClock.observe(l->m_gameState.m_levelTime, l->m_gameState.m_timeWarp);
+}
+// [BINDING] CheckpointObject::m_gameState
+void markCheckpoint(CheckpointObject* cp) {
+    if (cp) State::get().stepClock.mark(reinterpret_cast<uint64_t>(cp), cp->m_gameState.m_levelTime);
+}
+int checkpointTick(CheckpointObject* cp) {
+    if (!cp) return 0;
+    auto const& clock = State::get().stepClock;
+    int tick = 0;
+    if (clock.markedTick(reinterpret_cast<uint64_t>(cp), cp->m_gameState.m_levelTime, tick)) return tick;
+    return clock.indexOf(cp->m_gameState.m_levelTime);
+}
+// In Practice Mode the game's reset loads the last checkpoint. After a time warp the step number of that moment is not level time * 240, so the noted one is put back.
+void noteLevelReset(PlayLayer* pl) {
+    if (!pl || !pl->m_isPracticeMode || !pl->m_checkpointArray || pl->m_checkpointArray->count() == 0) return;
+    auto* cp = static_cast<CheckpointObject*>(pl->m_checkpointArray->lastObject());
+    auto& clock = State::get().stepClock;
+    int tick = 0;
+    const double now = pl->m_gameState.m_levelTime;
+    if (!cp || !clock.markedTick(reinterpret_cast<uint64_t>(cp), cp->m_gameState.m_levelTime, tick)) return;
+    if (std::fabs(now - cp->m_gameState.m_levelTime) > gdfwr::StepClock::kSame) return;   // the game did not load this one
+    clock.rebase(tick, now, pl->m_gameState.m_timeWarp);
 }
 
 // [BINDING] PlayerObject::m_holdingButtons[Jump]
@@ -240,6 +267,10 @@ void stepTick(PlayLayer* pl) {
     float x0 = playerX(pl);
     const float warpBefore = pl->m_gameState.m_timeWarp;   // v0.3.7: for the length-of-step check below (a time warp trigger changes the length of a step)
     int calls = 0;
+    // v0.5.1: what ONE step adds to the level clock: 1/240 s at time warp 1, 1/(240 * timeWarp) above it (measured), at most 1/240 * timeWarp below it (assumed).
+    // The smaller of the two readings is used, so a step that was taken is never read as a lost one.
+    auto stepClockOf = [](float tw) { return tw > 0.f ? kStep * double(std::min(tw, 1.f / tw)) : kStep; };
+    auto moved = [&]() { return pl->m_gameState.m_levelTime >= before + 0.5 * std::min(stepClockOf(warpBefore), stepClockOf(pl->m_gameState.m_timeWarp)); };
     if (S.cfg.clockBefore && !S.sim.dead && !S.sim.done) advanceActionClock();   // v0.4.12: the manager moves BEFORE the step, as the scheduler does it before the layer's update()
     if (S.stepMode == StepMode::Update) {
         // update(dt) runs round(dt * 60 * 4 / min(timeWarp, 1)) physics steps: with dt = 1/240 that is exactly one (timeWarp >= 1).
@@ -253,7 +284,7 @@ void stepTick(PlayLayer* pl) {
             applyStepKnobs(pl, dt);
             pl->update(dt);
             calls++;
-            if (pl->m_gameState.m_levelTime >= before + kStep * 0.5) break;                          // the game took its step and moved the clock
+            if (moved()) break;                                                                       // the game took its step and moved the clock
             if (calls >= maxCalls || S.sim.dead || S.sim.done || pl->m_levelEndAnimationStarted) break;
             if (std::fabs(playerX(pl) - x0) > 1e-6f) { S.stepOwnClock = false; break; }              // it MOVED the player: the step was taken, the clock is kept elsewhere
         }
@@ -265,7 +296,7 @@ void stepTick(PlayLayer* pl) {
     // The tick counter is the game's level time. If no call moved it (this build advances it somewhere else, or every repeat failed),
     // advance it here so that tickOf() still goes up by exactly one per step. Such a tick is reported as "forced": it is only as exact as the game's
     // own step was.
-    bool forced = pl->m_gameState.m_levelTime < before + kStep * 0.5;
+    bool forced = !moved();
     StepInfo& info = S.lastStep;
     info.advTicks = (pl->m_gameState.m_levelTime - before) * double(gdfwr::kTps);
     info.calls = calls;
@@ -273,9 +304,9 @@ void stepTick(PlayLayer* pl) {
     // v0.3.7: a call that moved the clock by something else than ONE tick took a step that was not 1/240 s long (a TPS / physics bypass, or two steps in one
     // call). Only judged at time warp 1, where one step is exactly one tick; the step in which the player dies / the level ends is not judged.
     info.clockBad = !forced && !S.sim.dead && !S.sim.done && std::fabs(warpBefore - 1.f) < 1e-4f && std::fabs(info.advTicks - 1.0) > 2e-3;
-    if (forced) pl->m_gameState.m_levelTime = before + kStep;
+    if (forced) pl->m_gameState.m_levelTime = before + stepClockOf(warpBefore);
     info.dx = playerX(pl) - x0;
-    S.stepStats.note(int(std::llround(before * double(gdfwr::kTps))), info);
+    S.stepStats.note(S.stepClock.indexOf(before), info);
     if (S.cfg.actionClock && !S.sim.dead && !S.sim.done) advanceActionClock();   // v0.3.7
     if (S.sim.dead) return;                              // a death in this tick wins over the end of the level
     if (S.stepMode == StepMode::Direct) pl->checkForEnd();  // the end test normally lives in postUpdate, which Direct does not run
@@ -768,6 +799,7 @@ void restartForSim(PlayLayer* pl) {
     if (!pl) return;
     auto& S = State::get();
     resetLevelNoAttempt(pl);       // v0.4.6: a simulated run is not an attempt
+    S.stepClock.clear();           // v0.5.1: a new run counts its steps from 0
     clearEndFlags(pl);
     clearQueuedButtons(pl);   // v0.4.5: a click of the user made just before the restart is not part of the level
     S.sim.clear();
@@ -812,7 +844,11 @@ bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick) {
     if (S.stepKick) kickStart(pl);
     syncHold(pl, Hold{0, 0});   // the snapshot ticks are chosen where nothing is held (analysis/PracticeStart.hpp)
     if (S.cfg.verifyAnticheat) markDamageVerified(pl);   // a run from 0% has passed this check long before this tick
-    return tickOf(pl) == tick;
+    // v0.5.1: the snapshot's tick is known (it was taken at the start of that step): check that the game loaded its level time, then count on from it
+    const double want = cp->m_gameState.m_levelTime;
+    if (std::fabs(pl->m_gameState.m_levelTime - want) > 0.25 * gdfwr::StepClock::stepSeconds(pl->m_gameState.m_timeWarp)) return false;
+    S.stepClock.rebase(tick, pl->m_gameState.m_levelTime, pl->m_gameState.m_timeWarp);
+    return true;
 }
 
 // v0.3.7: Practice Mode during the silent replay: on only when the level was in Practice Mode when the analysis began AND the set-up does not ask for it off.

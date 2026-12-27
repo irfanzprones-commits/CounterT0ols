@@ -41,6 +41,8 @@ public:
     // v0.4.13: gameClock = a run in display frames also gives the director's action manager the recorded dt of each real frame before the frame's steps, as the real game does
     // (SilentCfg::frameClock 2). Without it nothing moved the game's actions in display frames, so the cube left a slope with another rotation than in the real playback.
     void useFrameShape(bool on, bool gameClock = false);
+    // v0.5.1: the macro's ticks are not step counts (core/StepClock.hpp ticksCountSteps): a run that meets a time warp is refused
+    void setOldTicks(bool on) { m_oldTicks = on; }
     bool framed() const { return m_wantFrames && canFrame(); }
 
 private:
@@ -78,6 +80,7 @@ private:
     int m_sliceTicks = 0;
     SilentRunFacts m_facts;
     bool m_wantFrames = false;   // v0.4.9
+    bool m_oldTicks = false;     // v0.5.1
     bool m_gameClock = false;    // v0.4.13
     std::map<int, geode::Ref<CheckpointObject>> m_snaps;   // v0.4.17: by the tick at whose start they were made
 };

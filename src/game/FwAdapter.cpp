@@ -230,7 +230,7 @@ bool RealEngineSimulator::stepNextFrame(gdfwr::fw::TrialRequest const& rq, int t
     bool whole = fr.steps == fr.n && fr.missed == 0;
     for (auto const& ft : fr.ticks) if (!ft.pre || !ft.post) whole = false;
     const double adv = (fr.clockAfter - fr.clockBefore) * double(gdfwr::kTps);
-    const bool clockBad = std::fabs(warpBefore - 1.f) < 1e-4f && std::fabs(adv - double(fr.n)) > 2e-3 * double(fr.n);
+    const bool clockBad = !gdfwr::isWarped(warpBefore) && !gdfwr::isWarped(m_pl->m_gameState.m_timeWarp) && std::fabs(adv - double(fr.n)) > 2e-3 * double(fr.n);   // a warped step moves the clock by less
     if (whole && !clockBad) return true;
     A.rep.end = gdfwr::fw::Termination::Invalid;
     A.rep.invalidTick = t;
@@ -268,6 +268,13 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
                 p.pending = true;
                 return p;
             }
+        }
+        // v0.5.1: a macro of an old version cannot be applied under a time warp: its tick numbers are not step numbers there
+        if (m_oldTicks && gdfwr::isWarped(m_pl->m_gameState.m_timeWarp)) {
+            rep.end = Termination::Invalid;
+            rep.invalidTick = t;
+            rep.invalidWhy = gdfwr::kOldTicksText;
+            return finish(rq);
         }
         // v0.4.9: the display-frame mode takes all the steps of a frame at once; the ticks of the frame are then read one by one below, exactly as a single step is
         if (A.framed && t >= A.frameEnd && !stepNextFrame(rq, t)) return finish(rq);

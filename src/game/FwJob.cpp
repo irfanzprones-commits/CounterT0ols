@@ -70,7 +70,7 @@ PracticeStart readPracticeStart(PlayLayer* pl) {
     auto* list = pl->m_checkpointArray;
     if (!list || list->count() == 0) { p.why = "no checkpoint is placed"; return p; }
     auto* cp = static_cast<CheckpointObject*>(list->lastObject());
-    p.tick = int(std::llround(cp->m_gameState.m_levelTime * double(gdfwr::kTps)));
+    p.tick = checkpointTick(cp);   // v0.5.1: a step number, like every tick of a macro
     if (cp->m_player1Checkpoint) p.x = cp->m_player1Checkpoint->m_position.x;
     if (p.tick < gdfwr::fw::kPracticeMinTick) { p.why = "the latest checkpoint is in the first second of the level"; return p; }
     p.active = true;
@@ -104,6 +104,7 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
     m_lock = std::make_unique<GameLock>(pl);          // also closes the pause menu: a paused game does not run
     if (m_set.hideWorld) hideWorld();
     m_sim = std::make_unique<RealEngineSimulator>(pl);
+    m_sim->setOldTicks(!gdfwr::ticksCountSteps(m_file.header.origin == gdfwr::Origin::Imported, m_file.header.modVersion));   // v0.5.1
     m_actions = gdfwr::makeActions(gdfwr::finalRunEvents(m_file.macro));
     m_macroHash = gdfwr::computeMacroHash(m_file.macro);
     auto inputs = gdfwr::inputsFromActions(m_actions);
