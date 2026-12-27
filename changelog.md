@@ -1,3 +1,9 @@
+# Unreleased - macro import
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **GDR2 fixed.** Real .gdr2 files were refused and exported ones used a wrong layout. Export again anything exported before.
+- **New imports.** .gdr.json, Silicate 3 .slc, xdBot .cml version 7. .aml is recognised and refused.
+- **Player 2 only.** On a 1-player level, Import asks before using player 1.
+
 # 0.5.5-alpha.1 - Cumulative Difficulty %, plainer HUD
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **HUD.** The counters read "25+: 0" (no chips, no dots, stronger colours, also on the rings). The precision readout is the number alone ("0.00" = Raw Precision (24h) in sigma/s). Above it: the new difficulty label ("0.00%").

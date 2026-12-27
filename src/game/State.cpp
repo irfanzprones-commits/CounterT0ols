@@ -39,6 +39,7 @@ std::string describeCode(std::string const& c) {
         {"COARSE_INPUT", "Click timing is only exact to a few ticks (no click-between-frames)."},
         {"SYNTHETIC_EVENTS", "The mod added press/release events to keep the pairs correct."},
         {"RANDOM_UNCAPTURED", "The level has random triggers that could not be captured."},
+        {"IMPORT_PLAYER_REMAPPED", "All inputs were marked player 2. They were imported as player 1."},
         {"LEVEL_MISMATCH", "This file belongs to a different level."},
         {"LEVEL_CHANGED", "The level data changed since the file was made. Analyze again."},
         {"DERIVED_DROPPED", "A damaged derived section (baseline or analysis) was dropped."},

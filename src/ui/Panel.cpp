@@ -115,6 +115,29 @@ void finishImport(gdfwr::ImportResult res, std::filesystem::path const& src) {
         if (yes) runAnalyze();  // 8.6.8: the verification is step 1 of Analyze, there is no separate Verify
     });
 }
+// asks the questions the import needs one at a time, then finishes
+void tryImport(gdfwr::SourceMacro const& macro, gdfwr::ImportOptions const& o, std::filesystem::path const& p) {
+    auto res = gdfwr::importMacro(macro, o);
+    if (!res.ok && res.askLevelMismatch) {  // 8.6.6: ask again, then flag the file LEVEL_MISMATCH
+        createQuickPopup("Different level", "This macro was recorded on a different level.\nImport it anyway?", "Cancel", "Import anyway",
+                         [macro, opt = o, p](FLAlertLayer*, bool yes) mutable {
+                             if (!yes) return;
+                             opt.acceptLevelMismatch = true;
+                             tryImport(macro, opt, p);
+                         });
+        return;
+    }
+    if (!res.ok && res.askPlayerRemap) {
+        createQuickPopup("Player 2 only", "Every input is marked player 2, but this level is not 2-player.\nImport them as player 1?", "Cancel", "Use player 1",
+                         [macro, opt = o, p](FLAlertLayer*, bool yes) mutable {
+                             if (!yes) return;
+                             opt.remapPlayer2ToPlayer1 = true;
+                             tryImport(macro, opt, p);
+                         });
+        return;
+    }
+    finishImport(std::move(res), p);
+}
 void importFrom(std::filesystem::path const& p) {
     auto* pl = PlayLayer::get();
     if (!pl) return G::alertBox("Import", "Open the level first.");
@@ -135,20 +158,8 @@ void importFrom(std::filesystem::path const& p) {
     o.modVersion = GDFWR_VERSION;
     o.sourceFileName = p.filename().string();
     o.nowUtc = std::time(nullptr);
-    auto res = gdfwr::importMacro(parsed.macro, o);
-    if (!res.ok && res.askLevelMismatch) {  // 8.6.6: ask again, then flag the file LEVEL_MISMATCH
-        auto macro = parsed.macro;
-        createQuickPopup("Different level", "This macro was recorded on a different level.\nImport it anyway?", "Cancel", "Import anyway",
-                         [macro, o, p](FLAlertLayer*, bool yes) mutable {
-                             if (!yes) return;
-                             o.acceptLevelMismatch = true;
-                             finishImport(gdfwr::importMacro(macro, o), p);
-                         });
-        return;
-    }
-    finishImport(std::move(res), p);
+    tryImport(parsed.macro, o, p);
 }
-
 void doExport() {
     if (!S().file) return;
     bool mismatch = false;
@@ -769,7 +780,7 @@ protected:
             case tSave: doSave(false); break;
             case tSaveAs: doSave(true); break;
             case tLoad: pickFile(file::PickMode::OpenFile, "GDFWR recording", {".gdfwr"}, G::recordingsDir(), [](std::filesystem::path p) { ensureSaved([p] { loadFrom(p); }); }); break;
-            case tImport: pickFile(file::PickMode::OpenFile, "Macro files", {".gdr2", ".gdr", ".xd"}, {}, [](std::filesystem::path p) { ensureSaved([p] { importFrom(p); }); }); break;
+            case tImport: pickFile(file::PickMode::OpenFile, "Macro files", {".gdr2", ".gdr", ".json", ".slc", ".cml", ".xd"}, {}, [](std::filesystem::path p) { ensureSaved([p] { importFrom(p); }); }); break;
             case tExport: doExport(); break;
         }
         this->refresh();

@@ -60,11 +60,13 @@ struct ImportOptions {
     std::string gameVersion, modVersion, sourceFileName;
     int64_t nowUtc = 0;
     bool acceptLevelMismatch = false;  // the user confirmed after being asked again (8.6.6)
+    bool remapPlayer2ToPlayer1 = false;  // the user confirmed; only applies when EVERY input is player 2
 };
 struct ImportResult {
     bool ok = false;
     std::string errorCode, errorText;
     bool askLevelMismatch = false;  // the file stores a level that differs from the loaded one: ask again
+    bool askPlayerRemap = false;    // every input is player 2 on a one-player level: ask
     GdfwrFile file;
 };
 ImportResult importMacro(const SourceMacro& src, const ImportOptions& opt);

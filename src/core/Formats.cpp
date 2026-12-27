@@ -4,7 +4,9 @@
 #include <cctype>
 #include <climits>
 #include <cmath>
+#include <cstring>
 
+#include "Readers.hpp"
 #include "Session.hpp"
 
 namespace gdfwr {
@@ -27,70 +29,68 @@ struct Cur {
         ok = false;
         return 0;
     }
-    std::string cstr() {
-        std::string s;
-        while (true) {
-            uint8_t b = byte();
-            if (!ok) return {};
-            if (b == 0) return s;
-            s.push_back(char(b));
-            if (s.size() > (1u << 20)) { ok = false; return {}; }
-        }
+    uint64_t bigEndian(int k) {  // float and double are stored this way
+        uint64_t v = 0;
+        while (k--) v = (v << 8) | byte();
+        return v;
+    }
+    std::string str() {  // varint length, then the bytes
+        const uint64_t len = varint();
+        if (!ok || len > n - i || len > (1u << 20)) { ok = false; return {}; }
+        std::string s(reinterpret_cast<const char*>(p + i), size_t(len));
+        i += size_t(len);
+        return s;
     }
     void skip(uint64_t k) { if (k > n - i) ok = false; else i += size_t(k); }
 };
 void putVarint(std::vector<uint8_t>& o, uint64_t v) {
     do { uint8_t b = v & 0x7F; v >>= 7; if (v) b |= 0x80; o.push_back(b); } while (v);
 }
-void putCstr(std::vector<uint8_t>& o, const std::string& s) { o.insert(o.end(), s.begin(), s.end()); o.push_back(0); }
-
-// Packed input (GDR2 readme): first byte = [bit0: more bytes follow][bit1: down][bits 2-7: delta, low 6 bits];
-// platformer: [bit0][bit1][bits 2-3: button id][bits 4-7: delta low 4 bits]. Remaining bits continue like a normal varint.
-void putPacked(std::vector<uint8_t>& o, uint64_t delta, bool down) {
-    uint8_t first = uint8_t(((delta & 0x3F) << 2) | (down ? 2 : 0));
-    uint64_t rest = delta >> 6;
-    if (rest) { o.push_back(first | 1); putVarint(o, rest); }
-    else o.push_back(first);
-}
+void putStr(std::vector<uint8_t>& o, const std::string& s) { putVarint(o, s.size()); o.insert(o.end(), s.begin(), s.end()); }
+void putBigEndian(std::vector<uint8_t>& o, uint64_t v, int k) { while (k--) o.push_back(uint8_t(v >> (8 * k))); }
 
 // ---- GDR 2 reader --------------------------------------------------------------------------
+// Layout of maxnut/GDReplayFormat, gdr2 branch (include/gdr/gdr.hpp).
 class Gdr2Reader final : public IFormatReader {
 public:
     bool detect(const uint8_t* d, size_t n) const override { return n >= 4 && d[0] == 'G' && d[1] == 'D' && d[2] == 'R'; }
     FormatInfo info() const override {
-        return {"GDR2", {".gdr2", ".gdr"}, "Layout from the GDReplayFormat readme (gdr2 branch). Platformer macros are refused.", true, true};
+        return {"GDR2", {".gdr2", ".gdr"}, "GDReplayFormat 2. Platformer macros are refused.", true, true};
     }
     ParseResult parse(const uint8_t* d, size_t n) const override {
         ParseResult r;
         auto bad = [&](const char* why) {
-            r.ok = false; r.errorCode = std::string(code::ImportFileDamaged); r.errorText = std::string("GDR file cannot be parsed: ") + why;
+            r = {}; r.errorCode = std::string(code::ImportFileDamaged); r.errorText = std::string("GDR file cannot be parsed: ") + why;
             return r;
         };
         if (!detect(d, n)) return bad("bad magic");
         Cur c{d + 3, n - 3};
         uint64_t version = c.varint();
-        std::string tag = c.cstr();
-        c.cstr(); c.cstr();                        // author, description
-        c.varint();                                // duration (frames)
+        if (version != 2) return bad("unsupported version");
+        std::string tag = c.str();
+        c.str(); c.str();                          // author, description
+        c.bigEndian(4);                            // duration (float, seconds)
         uint64_t gameVersion = c.varint();
-        uint64_t fps = c.varint();
+        double fps = 0;
+        const uint64_t fpsBits = c.bigEndian(8);
+        std::memcpy(&fps, &fpsBits, 8);
         uint64_t seed = c.varint();
         c.varint();                                // coins
         c.byte();                                  // ldm
         bool platformer = c.byte() != 0;
-        r.macro.botName = c.cstr();
+        r.macro.botName = c.str();
         r.macro.botVersion = int(c.varint());
         uint64_t levelId = c.varint();
-        r.macro.levelName = c.cstr();
+        r.macro.levelName = c.str();
         c.skip(c.varint());                        // extension block
-        if (!c.ok) return bad("metadata");
+        if (!c.ok || !std::isfinite(fps) || fps <= 0 || fps > 1e6) return bad("metadata");
         uint64_t deaths = c.varint();
         for (uint64_t i = 0; i < deaths && c.ok; i++) c.varint();
         uint64_t total = c.varint(), p1 = c.varint();
-        if (!c.ok || p1 > total || total > (n - c.i) + 0) return bad("input counts");
+        if (!c.ok || p1 > total || total > n - c.i) return bad("input counts");
         r.macro.formatName = "GDR2";
         r.macro.formatVersion = std::to_string(version);
-        r.macro.fps = double(fps);
+        r.macro.fps = fps;
         r.macro.gameVersion = int(gameVersion);
         r.macro.platformer = platformer;
         r.macro.seed = int64_t(seed);
@@ -99,21 +99,13 @@ public:
         uint64_t frame = 0;
         for (uint64_t i = 0; i < total; i++) {
             if (i == p1) frame = 0;  // P2 stream starts again from frame 0 (delta encoded per stream)
-            uint8_t first = c.byte();
+            const uint64_t packed = c.varint();     // delta | [button, 2 bits, platformer only] | down
             if (!c.ok) return bad("inputs");
-            bool down = first & 2;
-            uint8_t button = kJump;
-            uint64_t delta;
-            if (platformer) { button = (first >> 2) & 3; delta = first >> 4; }
-            else delta = first >> 2;
-            if (first & 1) {
-                uint64_t rest = c.varint();
-                if (!c.ok) return bad("inputs");
-                delta |= rest << (platformer ? 4 : 6);
-            }
+            const bool down = packed & 1;
+            const uint8_t button = platformer ? uint8_t((packed >> 1) & 3) : uint8_t(kJump);
+            frame += packed >> (platformer ? 3 : 1);
             if (!tag.empty()) c.skip(c.varint());  // per-input extension of a custom input type
             if (!c.ok) return bad("input extension");
-            frame += delta;
             r.macro.inputs.push_back({frame, button, i >= p1, down});
         }
         r.ok = true;
@@ -139,7 +131,7 @@ public:
 const std::vector<const IFormatReader*>& allReaders() {
     static const Gdr2Reader gdr2;
     static const XdBotReader xd;
-    static const std::vector<const IFormatReader*> v{&gdr2, &xd};
+    static const std::vector<const IFormatReader*> v{&gdr2, &xd, &gdrJsonReader(), &slc3Reader(), &cmlReader(), &amlReader()};
     return v;
 }
 
@@ -181,8 +173,18 @@ ImportResult importMacro(const SourceMacro& s, const ImportOptions& o) {
     std::stable_sort(ev.begin(), ev.end(), [](const E& a, const E& b) { return a.tick < b.tick; });
 
     // 8.6.6 player / level questions
+    // Some converters mark every input of a one-player macro as player 2. Only then, and only after the user agrees, they become player 1.
     bool hasP2 = std::any_of(ev.begin(), ev.end(), [](const E& e) { return e.player == 1; });
-    if (hasP2 && !o.levelTwoPlayer) return fail(code::ImportPlayerMismatch, "The macro has player 2 inputs but the level is not 2-player.");
+    bool remapped = false;
+    if (hasP2 && !o.levelTwoPlayer) {
+        const bool onlyP2 = std::all_of(ev.begin(), ev.end(), [](const E& e) { return e.player == 1; });
+        if (!onlyP2 || !o.remapPlayer2ToPlayer1) {
+            res.askPlayerRemap = onlyP2;
+            return fail(code::ImportPlayerMismatch, "The macro has player 2 inputs but the level is not 2-player.");
+        }
+        for (auto& e : ev) e.player = 0;
+        remapped = true;
+    }
     bool levelDiffers = (s.levelId && *s.levelId != o.levelId);
     if (levelDiffers && !o.acceptLevelMismatch) { res.askLevelMismatch = true; return fail(code::LevelMismatch, "The macro was recorded on a different level. Continue anyway?"); }
 
@@ -190,6 +192,7 @@ ImportResult importMacro(const SourceMacro& s, const ImportOptions& o) {
     GdfwrFile f;
     auto warn = [&](std::string_view c, std::string d) { f.header.warnings.push_back({std::string(c), std::move(d)}); };
     if (levelDiffers) warn(code::LevelMismatch, "source level " + std::to_string(*s.levelId) + " differs from the loaded level");
+    if (remapped) warn(code::ImportPlayerRemapped, "all inputs were marked player 2 and were imported as player 1");
     if (!s.levelId) warn(code::ImportLevelUnchecked, "the level was chosen by the user only");
     std::vector<E> clean;
     std::array<int, 2> held{0, 0};
@@ -280,27 +283,33 @@ std::vector<uint8_t> exportGdr2(const GdfwrFile& f, int offset) {
     }
     std::vector<uint8_t> o{'G', 'D', 'R'};
     putVarint(o, kGdr2WriterVersion);
-    putCstr(o, "");                          // input tag: default input type
-    putCstr(o, "");                          // author
-    putCstr(o, "exported by GDFWR");         // description
-    putVarint(o, uint64_t(std::max(0, f.level.endTick)));
-    putVarint(o, 2081);                      // game version (2.2081)
-    putVarint(o, uint64_t(kTps));
+    putStr(o, "");                           // input tag: default input type
+    putStr(o, "");                           // author
+    putStr(o, "exported by GDFWR");          // description
+    const float duration = float(std::max(0, f.level.endTick)) / float(kTps);
+    uint32_t durationBits;
+    std::memcpy(&durationBits, &duration, 4);
+    putBigEndian(o, durationBits, 4);
+    putVarint(o, 22081);                     // game version (2.2081)
+    const double tps = kTps;
+    uint64_t tpsBits;
+    std::memcpy(&tpsBits, &tps, 8);
+    putBigEndian(o, tpsBits, 8);
     putVarint(o, f.level.hasSeed ? uint64_t(f.level.seed) : 0);
     putVarint(o, 0);                         // coins
     o.push_back(0);                          // ldm
     o.push_back(0);                          // platformer
-    putCstr(o, "GDFWR");
+    putStr(o, "GDFWR");
     putVarint(o, 1);
     putVarint(o, uint64_t(f.level.levelId));
-    putCstr(o, f.level.name);
+    putStr(o, f.level.name);
     putVarint(o, 0);                         // no extension data
     putVarint(o, 0);                         // death frames
     putVarint(o, streams[0].size() + streams[1].size());
     putVarint(o, streams[0].size());
     for (auto& s : streams) {
         uint64_t prev = 0;
-        for (auto [frame, down] : s) { putPacked(o, frame - prev, down); prev = frame; }
+        for (auto [frame, down] : s) { putVarint(o, ((frame - prev) << 1) | (down ? 1 : 0)); prev = frame; }
     }
     return o;
 }

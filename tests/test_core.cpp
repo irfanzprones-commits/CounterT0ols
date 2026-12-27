@@ -316,6 +316,42 @@ TEST(atomic_save_and_names) {
 static ImportOptions impOpt() { ImportOptions o; o.haveLoadedLevel = true; o.levelId = 4242; o.levelName = "Test"; o.levelHash = 5; o.levelTwoPlayer = true; o.gameVersion = "2.2081"; o.modVersion = "t"; return o; }
 static SourceMacro src(double fps, std::vector<SourceInput> in) { SourceMacro s; s.formatName = "GDR2"; s.fps = fps; s.inputs = std::move(in); return s; }
 
+static std::vector<uint8_t> sample(const char* name) {   // real files, made by a third-party converter (run from the repo root)
+    std::vector<uint8_t> d; CHECK(readWholeFile(std::string("tests/data/") + name, d)); return d;
+}
+TEST(import_real_sample_files) {
+    struct S { const char* file; const char* ext; const char* format; uint64_t first, last; };
+    for (const S& s : {S{"injury.gdr2", ".gdr2", "GDR2", 61, 8447}, S{"injury.slc", ".slc", "Silicate", 61, 8447},
+                       S{"injury.cml", ".cml", "xdBot CML", 61, 8447}, S{"injury.gdr.json", ".json", "GDR JSON", 62, 8448}}) {
+        const auto d = sample(s.file);
+        const IFormatReader* r = detectReader(d.data(), d.size(), s.ext); CHECK(r != nullptr);
+        const auto p = r->parse(d.data(), d.size()); CHECK(p.ok);
+        CHECK_EQ(p.macro.formatName, std::string(s.format)); CHECK_EQ(p.macro.inputs.size(), size_t(216)); CHECK_EQ(p.macro.fps, 240.0);
+        CHECK_EQ(p.macro.inputs.front().frame, s.first); CHECK_EQ(p.macro.inputs.back().frame, s.last);
+        if (p.macro.levelId) CHECK_EQ(*p.macro.levelId, int64_t(153273269));
+        for (size_t i = 0; i < p.macro.inputs.size(); i++) {
+            const auto& in = p.macro.inputs[i];
+            CHECK(in.player2); CHECK_EQ(int(in.button), int(kJump)); CHECK_EQ(in.down, i % 2 == 0);
+        }
+        // one-player level: refused until the user agrees to use player 1
+        ImportOptions o = impOpt(); o.levelTwoPlayer = false; o.levelId = 153273269;
+        auto first = importMacro(p.macro, o); CHECK(!first.ok); CHECK(first.askPlayerRemap);
+        o.remapPlayer2ToPlayer1 = true;
+        auto done = importMacro(p.macro, o); CHECK(done.ok); CHECK(hasWarning(done.file, code::ImportPlayerRemapped));
+        CHECK_EQ(done.file.macro.events.size(), size_t(216)); CHECK_EQ(int(done.file.macro.events[0].player), 0);
+        // cut-off files are refused and never crash
+        for (size_t cut = 0; cut < d.size(); cut += (d.size() > 4000 ? 211 : 1)) {
+            const auto q = r->parse(d.data(), cut);
+            if (cut + 4 < d.size() && std::string(s.format) != "xdBot CML") CHECK(!q.ok);
+        }
+        // flipped bytes never crash
+        for (size_t i = 0; i < d.size(); i += (d.size() > 4000 ? 97 : 1)) { auto x = d; x[i] ^= 0xFF; r->parse(x.data(), x.size()); }
+    }
+    const auto a = sample("injury.aml");
+    const IFormatReader* r = detectReader(a.data(), a.size(), ".aml"); CHECK(r != nullptr);
+    CHECK_EQ(r->parse(a.data(), a.size()).errorCode, std::string(code::ImportUnknownFormat));
+    auto x = a; x[20] ^= 1; CHECK_EQ(r->parse(x.data(), x.size()).errorCode, std::string(code::ImportFileDamaged));
+}
 TEST(import_rules) {
     auto I = [](uint64_t f, bool down, bool p2 = false) { return SourceInput{f, kJump, p2, down}; };
     { auto r = importMacro(src(240, {I(10, true), I(20, false), I(30, true), I(40, false)}), impOpt());   // clean import
@@ -345,7 +381,7 @@ TEST(import_rules) {
 }
 TEST(gdr2_roundtrip_and_export) {
     auto I = [](uint64_t f, bool down, bool p2 = false) { return SourceInput{f, kJump, p2, down}; };
-    // a long delta (> 63 frames) exercises the continuation bytes of the packed varint
+    // a long delta (> 63 frames) needs a multi-byte varint
     auto r = importMacro(src(240, {I(10, true), I(300, false), I(1000, true), I(1001, false), I(50, true, true), I(80, false, true)}), impOpt());
     CHECK(r.ok);
     auto bytes = exportGdr2(r.file, 0);
@@ -356,6 +392,10 @@ TEST(gdr2_roundtrip_and_export) {
     auto again = importMacro(p.macro, impOpt());
     CHECK(again.ok); CHECK_EQ(again.file.macro.macroHash, r.file.macro.macroHash);        // import -> export -> import is lossless
     CHECK(exportCheck(r.file, bytes).empty());
+    { const std::vector<uint8_t> head{'G', 'D', 'R', 2, 0, 0, 17};                            // empty tag and author, 17-byte description
+      CHECK(std::equal(head.begin(), head.end(), bytes.begin()));
+      const std::vector<uint8_t> tps{0x40, 0x6E, 0, 0, 0, 0, 0, 0};                           // 240.0 as a big-endian double
+      CHECK(std::search(bytes.begin(), bytes.end(), tps.begin(), tps.end()) != bytes.end()); }
     CHECK(!exportCheck(r.file, std::vector<uint8_t>{'G', 'D', 'R', 9}).empty());
     // offset symmetry (8.6.4 / 8.7.2)
     ImportOptions o = impOpt(); o.frameOffset = 2;

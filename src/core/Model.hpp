@@ -40,7 +40,7 @@ inline constexpr std::string_view CoarseInput = "COARSE_INPUT", SyntheticEvents 
     ImportNotFromStart = "IMPORT_NOT_FROM_START", ImportBadSequence = "IMPORT_BAD_SEQUENCE",
     ImportPlayerMismatch = "IMPORT_PLAYER_MISMATCH", ImportDuplicateDropped = "IMPORT_DUPLICATE_DROPPED",
     ImportOrphanRelease = "IMPORT_ORPHAN_RELEASE", ImportSyntheticRelease = "IMPORT_SYNTHETIC_RELEASE",
-    ImportLevelUnchecked = "IMPORT_LEVEL_UNCHECKED",
+    ImportLevelUnchecked = "IMPORT_LEVEL_UNCHECKED", ImportPlayerRemapped = "IMPORT_PLAYER_REMAPPED",
     LoadNeedsNewerMod = "LOAD_NEEDS_NEWER_MOD", LoadFileDamaged = "LOAD_FILE_DAMAGED",
     SaveWriteFailed = "SAVE_WRITE_FAILED",
     ExportUncertain = "EXPORT_UNCERTAIN", ExportLevel = "EXPORT_LEVEL", ExportCheckFailed = "EXPORT_CHECK_FAILED";
