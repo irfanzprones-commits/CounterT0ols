@@ -1,3 +1,11 @@
+# 0.5.3 - dash orbs: the release is measured
+**Not run in Geometry Dash** (simulated dash orbs in the toy game; glue syntax check against stubs).
+- **The fault.** The tap rule dropped every release in cube, UFO, ball, spider and swing, including the release that ends a dash.
+- **Dash orb rule.** A click during which the player dashes (`m_isDashing`, any angle) has its press and its release measured, each moving alone. The result's notes list these clicks.
+- **Downstream check.** For a dash press it moves the input after the release, not the release itself.
+- **Unchanged.** Other taps, ship, wave, robot, and everything with 'Taps: count presses only' off.
+- **Old results** do not have these releases: run Analyze again.
+
 # 0.5.2 - time warp: windows are shown in real time
 **Not run in Geometry Dash** (Geode-free suites against a toy game and a fake game; glue syntax check against stubs).
 - **What changes.** A window is still measured in physics ticks. A window that a time warp touches is now SHOWN in real time: every passing tick counts 1 / time warp frames of 1/240 s (4 ticks at 2x = 2.0 frames = 8.3 ms). A warp that changes inside a window is added up tick by tick.

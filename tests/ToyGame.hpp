@@ -15,13 +15,16 @@
 namespace toy {
 using namespace gdfwr::fw;
 
-struct Spike { int x, w, h; };            // deadly when the player's x is in [x, x+w] and y < h
+struct Spike { int x, w, h, lo = 0; };    // deadly when the player's x is in [x, x+w] and lo <= y < h
+// A dash orb: a held button inside [x, x+w) snaps the player to height y and then moves it dy per tick (the angle) until the button is let go.
+struct DashOrb { int x, w, dy, y; };
 struct Zone { int x, w; };                // orb / pad zones (x in [x, x+w))
 struct Wall { int lo, hi; };              // the corridor of a wave level at one x: the player must be inside [lo, hi]
 struct Level {
     int endX = 400;
     std::vector<Spike> spikes;
     std::vector<Zone> orbs, pads;
+    std::vector<DashOrb> dashOrbs;
     std::vector<int> portals;             // x where a route event (mode change) happens
     int jumpV = 10, orbV = 9, padV = 12, gravity = 1;
     // WAVE mode (tests of the linked window model): no ground, no jump. The player starts at y = 0 and moves one unit up per tick while the button is
@@ -45,6 +48,7 @@ struct State {
     int y = 0, vy = 0;
     bool held = false;
     uint32_t usedOrbs = 0;
+    int dash = 0;          // 1 + index of the dash orb that is carrying the player; 0 = not dashing
 };
 
 // The PHYSICS hash: everything except the held-button flag (and the tick). The held flag is an input, not an effect.
@@ -52,6 +56,7 @@ inline uint64_t hashPhys(const State& s) {
     uint64_t h = 1469598103934665603ull;
     h = gdfwr::hashPod(h, int32_t(s.y));
     h = gdfwr::hashPod(h, int32_t(s.vy));
+    if (s.dash) h = gdfwr::hashPod(h, int32_t(s.dash));
     return gdfwr::hashPod(h, s.usedOrbs);
 }
 inline uint64_t hashState(int t, const State& s) {
@@ -61,6 +66,7 @@ inline uint64_t hashState(int t, const State& s) {
     h = gdfwr::hashPod(h, int32_t(s.vy));
     h = gdfwr::hashPod(h, uint8_t(s.held));
     h = gdfwr::hashPod(h, s.usedOrbs);
+    if (s.dash) h = gdfwr::hashPod(h, int32_t(s.dash));
     return h;
 }
 
@@ -84,6 +90,7 @@ public:
     // v0.4.17, snapshots (TrialRequest::captureTicks / startTick). `canSnapshot` off = the game makes none. `restoreError` is what a loaded snapshot gets
     // wrong in the height of the player (0 = the restore is exact).
     bool canSnapshot = true;
+    bool reportsDash = true;              // off: the samples never say "dashing" (the behaviour before 0.5.3)
     int restoreError = 0;
     long long restores = 0;
 
@@ -148,7 +155,7 @@ public:
             if (!rq.toCompletion && t > rq.horizonTick) { rep.end = Termination::Horizon; return done(rq); }
             uint64_t h = hashState(t, A.s);
             rep.finalHash = h;
-            if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back({float(t), float(A.s.y), float(A.s.vy), 0, 0, 0}); rep.samples.back().timeWarp = lvl.warpAt(t); }
+            if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back({float(t), float(A.s.y), float(A.s.vy), 0, 0, 0}); rep.samples.back().timeWarp = lvl.warpAt(t); rep.samples.back().dashing = reportsDash && A.s.dash ? 1 : 0; }
             if (reportsPhysics && rq.physFrom >= 0 && t >= rq.physFrom && t <= rq.physTo) {
                 if (rep.physFrom < 0) rep.physFrom = t;
                 rep.physHashes.push_back(hashPhys(A.s));
@@ -217,13 +224,22 @@ private:
             if (s.held && !(s.usedOrbs & (1u << k)) && t >= lvl.orbs[k].x && t < lvl.orbs[k].x + lvl.orbs[k].w) {
                 s.vy = lvl.orbV; s.usedOrbs |= 1u << k; note(RouteKind::Orb, 0, uint32_t(k + 1)); onGround = false;
             }
-        if (s.held && onGround) s.vy = lvl.jumpV;
-        s.vy -= lvl.gravity;
-        s.y += s.vy;
+        for (size_t k = 0; k < lvl.dashOrbs.size(); k++) {
+            const DashOrb& d = lvl.dashOrbs[k];
+            const uint32_t bit = 1u << (16 + k);
+            if (s.held && !s.dash && !(s.usedOrbs & bit) && t >= d.x && t < d.x + d.w) { s.dash = int(k) + 1; s.usedOrbs |= bit; s.y = d.y; note(RouteKind::Orb, 1, uint32_t(100 + k)); }
+        }
+        if (s.dash && !s.held) { s.dash = 0; s.vy = 0; }
+        if (s.dash) s.y += lvl.dashOrbs[size_t(s.dash - 1)].dy;
+        else {
+            if (s.held && onGround) s.vy = lvl.jumpV;
+            s.vy -= lvl.gravity;
+            s.y += s.vy;
+        }
         if (s.y <= 0) { s.y = 0; s.vy = 0; }
         const int x = t + 1;
         for (size_t k = 0; k < lvl.portals.size(); k++) if (x == lvl.portals[k]) note(RouteKind::Mode, int(k % 8), 0);
-        for (const auto& sp : lvl.spikes) if (x >= sp.x && x <= sp.x + sp.w && s.y < sp.h) dead = true;
+        for (const auto& sp : lvl.spikes) if (x >= sp.x && x <= sp.x + sp.w && s.y < sp.h && s.y >= sp.lo) dead = true;
         if (x >= lvl.endX) end = true;
     }
 };

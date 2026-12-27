@@ -100,6 +100,9 @@ struct SearchOptions {
     // The library default is the rule of 0.4.0 (what every older test and result means); the mod asks for Linked through the setting "fw-window-model".
     WindowModel model = WindowModel::Strict;
     std::vector<uint32_t> noPartner;   // inputs (by seq) that never move along with another input: the synthetic last release of a macro that ends while holding
+    // v0.5.3, THE DASH ORB RULE (filled by the Engine): presses AND releases (by seq) of clicks that dash. Each moves alone (never with a partner), and the downstream
+    // check of such a press moves the input after its release, never the release itself (the release has its own window).
+    std::vector<uint32_t> dashInputs;
     std::vector<uint32_t> tapPresses;  // presses (by seq) that are applied in a tap mode: each is measured alone, its release only moves along once the press would pass it
     std::vector<uint32_t> waveInputs;  // inputs (by seq) that are applied in the wave: a pair of them is moved by the wave rule (see above). Empty = the rule is off.
     bool waveLocal = false;            // v0.4.8: with the wave rule, an offset that leaves only half a tick of height unpaid is judged until the next click of the player (see THE LEFTOVER HALF TICK)
@@ -242,6 +245,7 @@ private:
     size_t checkPos_ = 0;
     int checkTau_ = 0;
     bool tapPress_ = false;                       // the press is applied in a tap mode (SearchOptions::tapPresses)
+    bool dash_ = false;                           // the input belongs to a dash orb click (SearchOptions::dashInputs)
     int holdTicks_ = 0;                           // tap press: ticks between the press and its release; from this offset on the release moves along
     int strictReachLate_ = 0;                     // how far this input alone could move later (the reach of the strict model)
     int bufferedOrigin_ = 0;                      // > 0: the press waits this many ticks in the buffer and is measured on its own (see standAloneIfBuffered)

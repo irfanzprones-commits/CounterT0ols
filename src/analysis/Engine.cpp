@@ -182,6 +182,30 @@ void Engine::prepareSearch() {
             opt_.search.waveLocal = opt_.waveLocal && !opt_.desyncRule;
         }
     }
+    // v0.5.3, the DASH ORB RULE (part of the tap rule): in a tap mode the release normally does nothing, but it ENDS a dash. A click is a dash click when the baseline
+    // shows the player dashing while the button is held, which includes a dash that something else ended before the release (releasing earlier would still cut it).
+    std::set<uint32_t> dash;
+    if (opt_.tapRule && env_.reportsMode) {
+        const std::vector<int> modes = modesOfInputs(inputs_, baseline_->route);
+        // one button drives both players of a one-player dual, so without any input of player 2 a dash of either player counts
+        const bool twoStreams = std::any_of(inputs_.begin(), inputs_.end(), [](const InputEvent& x) { return x.player == 1; });
+        std::string ticks;
+        for (size_t i = 0; i < inputs_.size(); i++) {
+            if (inputs_[i].edge != Edge::Press) continue;
+            const size_t r = pairedRelease(inputs_, i);
+            if (r == kNoInput || opt_.skipSeqs.count(inputs_[r].seq) || (!isTapMode(modes[i]) && !isTapMode(modes[r]))) continue;
+            const uint8_t mask = !twoStreams ? 3 : uint8_t(1u << inputs_[i].player);
+            bool dashed = false;   // samples[t] is the state before the inputs of tick t
+            for (int t = inputs_[i].tick + 1; !dashed && t <= inputs_[r].tick && size_t(t) < baseline_->samples.size(); t++)
+                dashed = (baseline_->samples[size_t(t)].dashing & mask) != 0;
+            if (!dashed) continue;
+            dash.insert(inputs_[i].seq);
+            dash.insert(inputs_[r].seq);
+            ticks += (ticks.empty() ? "" : ", ") + std::to_string(inputs_[i].tick) + "-" + std::to_string(inputs_[r].tick);
+        }
+        opt_.search.dashInputs.assign(dash.begin(), dash.end());
+        if (!dash.empty()) store_.notes.push_back("Dash orb rule: the releases of these clicks are measured, and press and release each move alone (ticks " + ticks + ").");
+    }
     // The tap rule: which inputs are applied in a tap mode (the route of the baseline says so). A release among them is not measured; a press among them is measured alone.
     if (opt_.tapRule) {
         if (!env_.reportsMode) {
@@ -189,7 +213,7 @@ void Engine::prepareSearch() {
         } else {
             const std::vector<int> modes = modesOfInputs(inputs_, baseline_->route);
             for (size_t i = 0; i < inputs_.size(); i++) {
-                if (!isTapMode(modes[i])) continue;
+                if (!isTapMode(modes[i]) || dash.count(inputs_[i].seq)) continue;
                 store_.tapSeqs.push_back(inputs_[i].seq);
                 if (inputs_[i].edge == Edge::Press) opt_.search.tapPresses.push_back(inputs_[i].seq);
             }
@@ -200,7 +224,7 @@ void Engine::prepareSearch() {
     if (opt_.desyncRule && env_.reportsMode) {
         const std::vector<int> modes = modesOfInputs(inputs_, baseline_->route);
         for (size_t i = 0; i < inputs_.size(); i++)
-            if (inputs_[i].edge == Edge::Press && isTapMode(modes[i])) opt_.search.idlePresses.push_back(inputs_[i].seq);
+            if (inputs_[i].edge == Edge::Press && isTapMode(modes[i]) && !dash.count(inputs_[i].seq)) opt_.search.idlePresses.push_back(inputs_[i].seq);
     }
     for (size_t i = 0; i < inputs_.size(); i++) {
         if (!inRange(i) || opt_.skipSeqs.count(inputs_[i].seq)) continue;
@@ -212,6 +236,7 @@ void Engine::prepareSearch() {
         int kept = 0;
         for (const auto& r : resume_->records) {
             if (r.input >= inputs_.size() || !inRange(r.input)) continue;
+            if (dash.count(r.seq) && resume_->isTap(r.seq)) continue;                    // measured before the dash orb rule: measure again
             if (r.status != Status::Exact && r.status != Status::AtLeast) continue;     // Dead is found again by the dead phase; Unknown / Unstable are measured again
             store_.records.push_back(r);
             resumedInputs_.insert(r.input);
@@ -222,7 +247,7 @@ void Engine::prepareSearch() {
     if (carry_ && carry_->inputs == inputs_ && carry_->header.baselineDigest == baseline_->digest() && carry_->header.options == store_.header.options) {
         int kept = 0;
         for (const auto& r : carry_->records) {
-            if (r.input >= inputs_.size() || inRange(r.input)) continue;
+            if (r.input >= inputs_.size() || inRange(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq))) continue;
             store_.records.push_back(r);
             kept++;
         }

@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.2-alpha.1",
+	"version": "v0.5.3-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -206,7 +206,7 @@
 		"fw-tap-rule": {
 			"type": "bool",
 			"name": "Taps: count presses only",
-			"description": "On (default): in the cube, UFO, ball, spider and swing modes a click answers one press with one action and the release does nothing, so only the PRESS gets a window (one ring), and it is measured with that one press moving alone (every other click stays where it was recorded). The release of such a click gets no window, no ring and no count. A press cannot pass its own release: when it would, the release moves along with it. Clicks in the ship, wave and robot modes are not affected: they follow 'Which clicks move'. Off: every press and every release is measured, as in version 0.4.1.",
+			"description": "On (default): in the cube, UFO, ball, spider and swing modes a click answers one press with one action and the release does nothing, so only the PRESS gets a window (one ring), and it is measured with that one press moving alone (every other click stays where it was recorded). The release of such a click gets no window, no ring and no count. A press cannot pass its own release: when it would, the release moves along with it. Dash orbs are the exception: a click that dashes has both its press and its release measured, each moving alone. Clicks in the ship, wave and robot modes are not affected: they follow 'Which clicks move'. Off: every press and every release is measured, as in version 0.4.1.",
 			"default": true
 		},
 		"fw-wave-rule": {

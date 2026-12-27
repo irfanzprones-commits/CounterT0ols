@@ -18,5 +18,8 @@ struct Sample {
     // v0.5.2: m_gameState.m_timeWarp at the same moment. Never compared (the state hash covers it) and never written to a .gdfwr file sample by sample: the analysis
     // keeps the baseline's warp as a timeline in the result (analysis/TimeWarp.hpp).
     float timeWarp = 1.f;
+    // v0.5.3: PlayerObject::m_isDashing at the same moment (bit 0 player 1, bit 1 player 2). Read by the dash orb rule (Engine::findDashClicks); a flag, so the angle of
+    // the dash does not matter. Never compared by the gate and never written to a .gdfwr file.
+    uint8_t dashing = 0;
 };
 }  // namespace gdfwr

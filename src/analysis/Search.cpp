@@ -176,7 +176,10 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
     isPress_ = e.edge == Edge::Press;
     // Tap rule: a press applied in a tap mode moves alone (its release follows only once the press would pass it). Linked model: the next input of the same player moves along.
     tapPress_ = isPress_ && std::find(opt_.tapPresses.begin(), opt_.tapPresses.end(), e.seq) != opt_.tapPresses.end();
-    if (tapPress_) {
+    dash_ = std::find(opt_.dashInputs.begin(), opt_.dashInputs.end(), e.seq) != opt_.dashInputs.end();
+    if (dash_) {
+        partner_ = kNoInput;
+    } else if (tapPress_) {
         partner_ = linkedPartner(inputs_, index_, opt_.noPartner);
         holdTicks_ = partner_ != kNoInput ? std::max(0, inputs_[partner_].tick - tick_) : 0;
     } else {
@@ -194,7 +197,8 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
     if (opt_.desync) {
         std::vector<uint32_t> idle = opt_.idlePresses;
         idle.insert(idle.end(), opt_.tapPresses.begin(), opt_.tapPresses.end());
-        next_ = nextActingInput(inputs_, index_, idle, opt_.noPartner);
+        const size_t ownRelease = dash_ && isPress_ ? pairedRelease(inputs_, index_) : kNoInput;
+        next_ = nextActingInput(inputs_, ownRelease != kNoInput ? ownRelease : index_, idle, opt_.noPartner);
         if (next_ != kNoInput) {
             after_ = nextActingInput(inputs_, next_, idle);
             nextIdleRelease_ = inputs_[next_].edge == Edge::Press && std::find(idle.begin(), idle.end(), inputs_[next_].seq) != idle.end();
@@ -820,6 +824,7 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
     if (cutOffReason) { w.status = Status::Unknown; w.note = cutOffReason; w.totalExact = false; return w; }
     if (unstable_) { w.status = Status::Unstable; w.note = "repeating the same trial gave a different answer"; return w; }
     if (unknown_ || unresolved) { w.status = Status::Unknown; w.note = unknownWhy_.empty() ? "an edge could not be judged" : unknownWhy_; return w; }
+    if (dash_) w.note += (w.note.empty() ? "" : "; ") + std::string("dash orb click: moved alone");
     w.status = (w.limitEarly != Limit::None || w.limitLate != Limit::None) ? Status::AtLeast : Status::Exact;
     // What ended the primary window on each side, when the simulator says what killed the player (the object and where): the one fact about an edge that the numbers
     // do not show, and the first thing to look at when the real game disagrees with an edge. It goes into the note, so every export carries it.

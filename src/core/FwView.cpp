@@ -215,7 +215,7 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
         out.push_back("TAP RULE: in the cube, UFO, ball, spider and swing modes a click answers one press with one action and the release does nothing, so only the PRESS is measured, "
                       "with the press moving alone (every other click stays where it was recorded), and the release gets no window, no ring and no count. A press cannot pass its own "
                       "release: when it would, the release moves along with it. Clicks in the ship, wave and robot modes keep the rule above. The setting 'Taps: count presses only' "
-                      "turns this off.");
+                      "turns this off. EXCEPTION, dash orbs: the release ends the dash, so a click that dashes has both its press and its release measured, each moving alone.");
     return out;
 }
 

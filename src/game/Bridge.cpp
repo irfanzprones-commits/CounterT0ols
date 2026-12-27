@@ -1071,11 +1071,13 @@ gdfwr::Sample sampleOf(PlayLayer* pl, bool withExt) {
             }
         }(p);
         s.mode1 = vehicleCode(p);
+        if (p->m_isDashing) s.dashing |= 1;   // v0.5.3: the dash orb rule
     }
     if (auto* p = pl->m_player2; p && player2Active(pl)) {
         s.x2 = p->getPositionX();
         s.y2 = p->getPositionY();
         s.vy2 = float(p->m_yVelocity);
+        if (p->m_isDashing) s.dashing |= 2;
     }
     if (withExt) s.ext = readHidden(pl);   // v0.4.12: read only, never compared by the gate
     return s;
