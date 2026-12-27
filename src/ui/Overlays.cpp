@@ -268,6 +268,9 @@ bool ReplayHud::init(int levelTicks) {
         this->addChild(l, 2);
         m_lines[size_t(i)] = l;
     }
+    m_belowOneLine = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
+    m_belowOneLine->setColor(rgb(gdfwr::kBelowOneColor));
+    this->addChild(m_belowOneLine, 2);
     m_precision = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
     m_precision->setPosition({win.width * kHudLeft, win.height * kPrecisionY});
     m_precision->setColor({255, 255, 255});
@@ -285,6 +288,7 @@ bool ReplayHud::init(int levelTicks) {
 }
 void ReplayHud::refreshText() {
     for (int i = 0; i < gdfwr::kReplayBucketCount; i++) this->refreshLine(i);
+    this->refreshBelowOne();
     this->refreshPrecision();
 }
 void ReplayHud::refreshLine(int i) {
@@ -292,6 +296,15 @@ void ReplayHud::refreshLine(int i) {
     std::snprintf(b, sizeof b, "%s: %d", gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
     m_lines[size_t(i)]->setString(b);
     this->layoutLine(i);
+}
+void ReplayHud::refreshBelowOne() {
+    char b[48];
+    std::snprintf(b, sizeof b, "<1: %d", m_belowOne);
+    m_belowOneLine->setString(b);
+    m_belowOneLine->setVisible(m_belowOne > 0);
+    // the row after "1": it is last, so showing or hiding it moves no other row
+    auto win = CCDirector::get()->getWinSize();
+    m_belowOneLine->setPosition({win.width * kHudLeft, win.height * (0.84f - 0.055f * float(gdfwr::kReplayBucketCount))});
 }
 void ReplayHud::refreshPrecision() {
     m_precisionDirty = false;
@@ -309,9 +322,14 @@ void ReplayHud::layoutLine(int i) {
 void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint where) {
     auto look = gdfwr::ringLook(ring);
     if (look.counted) {
-        m_count[size_t(ring.bucket)]++;
         m_meter.add(ring.width);
-        this->refreshLine(int(ring.bucket));   // only this line changed
+        if (gdfwr::belowOneTick(ring.width)) {   // counted here instead of on the "1" line
+            m_belowOne++;
+            this->refreshBelowOne();
+        } else {
+            m_count[size_t(ring.bucket)]++;
+            this->refreshLine(int(ring.bucket));   // only this line changed
+        }
         m_precisionDirty = true;
     }
     // v0.3.1: a release-insensitive action (the old grey "any") is not shown and makes no sound.
@@ -323,7 +341,7 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     m_pl = pl;
 
     Ring r;
-    r.colour = ring.known ? gdfwr::replayBucketColor(ring.bucket) : 0x888888;
+    r.colour = ring.known ? gdfwr::windowColor(ring.width) : 0x888888;   // the sprite and the numbers use it
     std::string txt = gdfwr::ringLabel(ring);
     r.level = where;
     r.follow = mod->getSettingValue<bool>("ring-follow-level");
@@ -356,7 +374,7 @@ void ReplayHud::placeRing(Ring& r) {
     r.node->setPosition(this->convertToNodeSpace(m_pl->m_objectLayer->convertToWorldSpace(r.level)));
 }
 // v0.3.6: the ring is the PICTURE of the ring (the one of resources/ring-button.png: dark outline, bright band, dark inner outline, light middle), not a thin
-// circle. "ring-style" = tinted (default): resources/ring-tint.png, the same ring with a neutral band, tinted with the colour of the window (the colours of the
+// circle. "ring-style" = tinted (default): resources/ring-tint.png, the same ring with a neutral band, tinted with windowColor() of the window (a blend, not the colours of the
 // counters on the left); blue: ring-button.png as it is. If the picture cannot be loaded the old thin circle is drawn instead, so a ring is never invisible.
 void ReplayHud::makeRingGraphic(Ring& r) {
     bool blue = Mod::get()->getSettingValue<std::string>("ring-style") == "blue";
@@ -402,6 +420,7 @@ void ReplayHud::clear() {
 void ReplayHud::resetAll() {
     this->clear();
     m_count.fill(0);
+    m_belowOne = 0;
     m_meter.clear();
     this->refreshText();
 }

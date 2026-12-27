@@ -13,6 +13,12 @@ ReplayBucket replayBucket(int window);
 const char* replayBucketLabel(ReplayBucket b);         // "9-12" ... "1" (the lowest bucket is just "1", 9.8)
 uint32_t replayBucketColor(ReplayBucket b);            // 0xRRGGBB from 9.6
 
+// The colour of a ring (0xRRGGBB) for a window of `ticks`: linear RGB between the colour stops, solid inside a bracket, clamped at both ends.
+uint32_t windowColor(double ticks);
+// Under one tick: counted on the "<1" line instead of the "1" line. The tolerance keeps a warped sum such as 0.9999999999 on the "1" line.
+inline bool belowOneTick(double ticks) { return ticks < 1.0 - 1e-6; }
+inline constexpr uint32_t kBelowOneColor = 0x820000;   // {130, 0, 0}
+
 // One ring per final-run action, in execution order.
 struct ReplayRing {
     int tick = 0;

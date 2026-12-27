@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <map>
 
 #include "Session.hpp"
@@ -29,6 +30,28 @@ uint32_t replayBucketColor(ReplayBucket b) {
     // v0.5.5: the stronger colours of the owner's reference picture (they replace the paler ones of 9.6).
     static const uint32_t c[] = {0xDB8AD5, 0x9C69CC, 0x6C87FA, 0x39A8FC, 0x57DB5A, 0xFFFFFF, 0xFFE400, 0xFC8700, 0xFC3939};
     return c[int(b)];
+}
+
+uint32_t windowColor(double ticks) {
+    struct Stop { double ticks; int r, g, b; };
+    // Two stops with the same colour make a solid bracket.
+    static constexpr Stop stops[] = {
+        {0, 130, 0, 0},      {1, 255, 0, 0},       {2, 255, 128, 0},     {3, 255, 255, 0},    {4, 0, 200, 255},
+        {5, 0, 255, 0},      {6, 0, 255, 0},       {7, 0, 100, 255},     {8, 0, 100, 255},    {9, 110, 120, 255},
+        {12, 110, 120, 255}, {13, 170, 80, 255},   {24, 170, 80, 255},   {25, 255, 80, 200},
+    };
+    auto pack = [](int r, int g, int b) { return uint32_t(r) << 16 | uint32_t(g) << 8 | uint32_t(b); };
+    const Stop& first = stops[0];
+    const Stop& last = stops[std::size(stops) - 1];
+    if (!(ticks > first.ticks)) return pack(first.r, first.g, first.b);   // also NaN
+    if (ticks >= last.ticks) return pack(last.r, last.g, last.b);
+    size_t i = 1;
+    while (stops[i].ticks < ticks) i++;
+    const Stop& a = stops[i - 1];
+    const Stop& b = stops[i];
+    const double t = (ticks - a.ticks) / (b.ticks - a.ticks);
+    auto mix = [t](int from, int to) { return int(std::lround(from + (to - from) * t)); };
+    return pack(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
 }
 
 ReplayPlan buildReplayPlan(const GdfwrFile& f) {
@@ -62,7 +85,7 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f) {
                 r.known = true;
                 r.plus = w.lowerBound();
                 r.window = std::clamp(w.framesClass(), 1, 99);
-                r.width = std::max(1.0, w.widthMid());   // whole-tick runs: widthMid() == window()
+                r.width = std::max(0.0, w.widthMid());   // no floor at 1; whole-tick runs: widthMid() == window()
                 if (w.warped()) {
                     r.frames = w.rtFrames;
                     r.ticks = w.window();
@@ -87,6 +110,7 @@ double rawPrecision24h(const std::vector<double>& windows, int levelTicks) {
 }
 
 void PrecisionMeter::add(double width) {
+    if (!(width > 0.0)) return;   // erf(0) = 0: one zero width would pin the readout at its upper limit
     auto it = std::lower_bound(m_widths.begin(), m_widths.end(), width, [](const std::pair<double, int>& e, double w) { return e.first < w; });
     if (it != m_widths.end() && it->first == width) it->second++;
     else m_widths.insert(it, {width, 1});
@@ -141,7 +165,9 @@ RingLook ringLook(const ReplayRing& r) {
 }
 
 std::string ringLabel(const ReplayRing& r) {
-    if (r.known) return (r.frames > 0 ? fw::framesText(r.frames) : std::to_string(r.window)) + (r.plus ? "+" : "");
+    // A decimal for a time-warped window and for a width under one tick; a whole number otherwise.
+    const bool underOne = r.window <= 1 && belowOneTick(r.width);
+    if (r.known) return (r.frames > 0 ? fw::framesText(r.frames) : underOne ? fw::framesText(r.width) : std::to_string(r.window)) + (r.plus ? "+" : "");
     return r.insensitive ? "-" : "?";
 }
 

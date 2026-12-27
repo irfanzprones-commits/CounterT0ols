@@ -84,6 +84,9 @@ private:
     float m_hold = gdfwr::kRingHoldDefault, m_fade = gdfwr::kRingFadeDefault;
     void refreshLine(int i);         // one counter line
     void refreshPrecision();
+    void refreshBelowOne();          // the "<1" line under the counters, shown only while its count is above 0
+    cocos2d::CCLabelBMFont* m_belowOneLine = nullptr;
+    int m_belowOne = 0;
     gdfwr::PrecisionMeter m_meter;   // the continuous widths (ticks) of the counted actions
     bool m_precisionDirty = false;   // computed once per frame in update(), not once per action
     cocos2d::CCLabelBMFont* m_precision = nullptr;

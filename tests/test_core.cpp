@@ -2440,6 +2440,22 @@ TEST(trails_svg_is_one_picture_with_both_paths_the_marks_and_the_legend) {
     CHECK(trailsSvg(TrailModel{}).empty());                                      // no trails, no picture
 }
 
+TEST(window_colour_gradient_stops_brackets_and_clamps) {
+    CHECK_EQ(windowColor(-3.0), 0x820000u); CHECK_EQ(windowColor(0.0), 0x820000u);
+    CHECK_EQ(windowColor(1.0), 0xFF0000u); CHECK_EQ(windowColor(1.5), 0xFF4000u); CHECK_EQ(windowColor(2.0), 0xFF8000u);
+    CHECK_EQ(windowColor(3.0), 0xFFFF00u); CHECK_EQ(windowColor(4.0), 0x00C8FFu);
+    CHECK_EQ(windowColor(5.5), 0x00FF00u); CHECK_EQ(windowColor(6.5), 0x00B280u); CHECK_EQ(windowColor(7.5), 0x0064FFu);
+    CHECK_EQ(windowColor(12.0), 0x6E78FFu); CHECK_EQ(windowColor(24.0), 0xAA50FFu);
+    CHECK_EQ(windowColor(25.0), 0xFF50C8u); CHECK_EQ(windowColor(1e9), 0xFF50C8u);
+}
+TEST(windows_under_one_tick_keep_their_value) {
+    CHECK(belowOneTick(0.0) && belowOneTick(0.69) && !belowOneTick(1.0) && !belowOneTick(1.0 - 1e-9));
+    ReplayRing r; r.known = true; r.window = 1;
+    r.width = 0.69; CHECK_EQ(ringLabel(r), std::string("0.69"));
+    r.width = 0.0; CHECK_EQ(ringLabel(r), std::string("0.00"));
+    r.width = 1.0; CHECK_EQ(ringLabel(r), std::string("1"));
+    PrecisionMeter m; m.add(0.0); CHECK_EQ(m.value(1000), 0.0);
+}
 TEST(precision_meter_equals_the_sum_over_every_window) {
     const int ticks = 14400;
     PrecisionMeter m;
