@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <map>
 
 #include "core/FwView.hpp"   // explainLines
 #include "core/Trace.hpp"
 #include "PitchPopup.hpp"
 #include "Skin.hpp"
+#include "core/FileIO.hpp"  // compareLevel
+#include "game/Bridge.hpp"  // tickOf, levelHash
 #include "game/RingSound.hpp"
 #include "game/State.hpp"
 
@@ -16,6 +19,8 @@ using namespace geode::prelude;
 
 namespace gdfwr::ui {
 namespace {
+// v0.5.5: the text of the HUD at the left (fractions of the window): the counters, then the difficulty label over the precision number at the bottom.
+constexpr float kHudLeft = 0.012f, kHudScale = 0.45f, kDifficultyY = 0.087f, kPrecisionY = 0.034f;
 ccColor3B rgb(uint32_t c) { return ccColor3B{uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)}; }
 CCLabelBMFont* label(char const* txt, char const* font, float scale, CCPoint anchor) {
     auto l = CCLabelBMFont::create(txt, font);
@@ -141,6 +146,109 @@ void RecHud::update(float dt) {
     if (m_dot) { m_dot->setVisible(!t.empty()); m_dot->setColor(col); }
 }
 
+// ---- cumulative difficulty (v0.5.5) ------------------------------------------------------------------------------
+namespace {
+// Everything of the file that can change the curve: a new analysis, an edit (stale), another file, another level.
+uint64_t difficultySourceKey(gdfwr::GdfwrFile const& f) {
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(f.macro.macroHash);
+    mix(uint64_t(f.level.levelId));
+    mix(f.level.dataHash);
+    mix(uint64_t(f.header.verify));
+    if (!f.analysis) return h;
+    mix(f.analysis->stale ? 2 : 1);
+    for (auto const& c : f.analysis->clicks) {
+        mix(c.flags);
+        for (auto const* w : {&c.in, &c.out}) {
+            mix(uint64_t(w->framesClass()) << 3 | uint64_t(w->analysed) << 2 | uint64_t(w->na) << 1 | uint64_t(w->notMeasured));
+            mix(uint64_t(w->releaseInsensitive));
+        }
+    }
+    return h;
+}
+// Started from a start position: tick 0 is then somewhere in the middle of the level. [BINDING, optional] GJBaseGameLayer::m_startPosObject
+bool fromStartPos(PlayLayer* pl) {
+    return [](auto* l) {
+        if constexpr (requires { l->m_startPosObject; }) return l->m_startPosObject != nullptr;
+        else return false;
+    }(pl);
+}
+}  // namespace
+
+DifficultyHud* DifficultyHud::create(PlayLayer* pl) {
+    auto r = new DifficultyHud();
+    if (r->init(pl)) { r->autorelease(); return r; }
+    delete r;
+    return nullptr;
+}
+bool DifficultyHud::init(PlayLayer* pl) {
+    if (!CCNode::init() || !pl) return false;
+    m_pl = pl;
+    if (pl->m_level) {
+        m_levelId = pl->m_level->m_levelID.value();
+        m_levelHash = game::levelHash(pl->m_level);
+    }
+    m_label = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
+    m_label->setVisible(false);
+    this->addChild(m_label);
+    this->scheduleUpdate();
+    return true;
+}
+// A Replay uses the rings it plays (the same numbers as the counters). Normal play uses the open recording, when it is of THIS level and has usable numbers.
+void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) {
+    auto& st = game::State::get();
+    const bool replay = st.replay.active;
+    uint64_t rulesKey = 0;
+    static_assert(sizeof rulesKey == sizeof rules.exponent);
+    std::memcpy(&rulesKey, &rules.exponent, sizeof rulesKey);
+    rulesKey ^= uint64_t(rules.maxWindow) * 1099511628211ull;
+    if (replay) {
+        const uint64_t key = rulesKey ^ uint64_t(reinterpret_cast<uintptr_t>(st.replay.hud.data()));   // one display per playback
+        if (!m_wasReplay || key != m_sourceKey) {
+            m_curve = gdfwr::DifficultyCurve(st.replay.plan.rings, rules);
+            m_sourceKey = key;
+        }
+        m_wasReplay = m_haveData = true;
+        return;
+    }
+    // the file is looked at four times a second, not in every frame
+    m_sinceCheck += dt;
+    if (!m_wasReplay && m_sourceKey != 0 && m_sinceCheck < 0.25f) return;
+    m_sinceCheck = 0.f;
+    m_wasReplay = false;
+    const bool sameLevel = st.file && gdfwr::compareLevel(st.file->level, true, m_levelId, m_levelHash) == gdfwr::LevelMatch::Same;
+    const uint64_t key = sameLevel ? (difficultySourceKey(*st.file) ^ rulesKey) | 1u : 2u;
+    if (key == m_sourceKey) return;
+    m_sourceKey = key;
+    m_haveData = false;
+    m_curve = {};
+    if (!sameLevel) return;
+    const gdfwr::ReplayPlan plan = gdfwr::buildReplayPlan(*st.file);
+    if (!plan.ok || !plan.numbers) return;
+    m_curve = gdfwr::DifficultyCurve(plan.rings, rules);
+    m_haveData = true;
+}
+void DifficultyHud::update(float dt) {
+    auto& st = game::State::get();
+    auto* mod = Mod::get();
+    if (st.sim.active || m_pl != PlayLayer::get() || !mod->getSettingValue<bool>("difficulty-show")) { m_label->setVisible(false); return; }
+    this->refreshCurve(game::difficultyRules(), dt);
+    const bool replay = st.replay.active;
+    if (!m_haveData || (!replay && (m_pl->m_isPlatformer || fromStartPos(m_pl)))) { m_label->setVisible(false); return; }
+    // the tick: in a Replay the last tick whose inputs were applied, so the label moves together with the counters
+    const int tick = replay ? st.replay.lastFedTick : game::tickOf(m_pl);
+    const bool dead = !replay && ((m_pl->m_player1 && m_pl->m_player1->m_isDead) || (m_pl->m_player2 && m_pl->m_player2->m_isDead));
+    const std::string text = gdfwr::difficultyText(dead ? 0.0 : m_curve.percent(tick, st.levelDone));
+    if (text != m_text) { m_text = text; m_label->setString(m_text.c_str()); }
+    auto win = CCDirector::get()->getWinSize();
+    const float x = win.width * kHudLeft + float(mod->getSettingValue<double>("difficulty-offset-x"));
+    const float y = win.height * kDifficultyY + float(mod->getSettingValue<double>("difficulty-offset-y"));
+    m_label->setPosition({x, y});
+    m_label->setScale(kHudScale * std::max(0.1f, float(mod->getSettingValue<double>("difficulty-scale"))));
+    m_label->setVisible(true);
+}
+
 // ---- replay HUD --------------------------------------------------------------------------------------------------
 ReplayHud* ReplayHud::create(int levelTicks) {
     auto r = new ReplayHud();
@@ -153,25 +261,13 @@ bool ReplayHud::init(int levelTicks) {
     m_levelTicks = levelTicks;
     auto win = CCDirector::get()->getWinSize();
     for (int i = 0; i < gdfwr::kReplayBucketCount; i++) {  // 25+ on top ... 1 at the bottom (9.4, v2: nine buckets)
-        auto l = label("", "bigFont.fnt", 0.42f, {0.f, 0.5f});
-        auto colour = rgb(gdfwr::replayBucketColor(gdfwr::ReplayBucket(i)));
-        l->setColor(colour);
+        auto l = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});   // v0.5.5: the text alone, "25+: 0" in the colour of the bucket
+        l->setColor(rgb(gdfwr::replayBucketColor(gdfwr::ReplayBucket(i))));
         this->addChild(l, 2);
         m_lines[size_t(i)] = l;
-        // v0.4.4: every counter sits on a chip with a dot in its colour (chip and dot are decoration: without the textures the text stands alone, as before)
-        if (auto chip = skin::nineSlice("hud_chip", skin::kChip, {win.height * 0.2f, win.height * 0.052f})) {
-            chip->setAnchorPoint({0.f, 0.5f});
-            chip->setOpacity(215);
-            this->addChild(chip, 0);
-            m_chips[size_t(i)] = chip;
-        }
-        if (auto d = skin::dot(colour, win.height * 0.03f)) {
-            this->addChild(d, 1);
-            m_dots[size_t(i)] = d;
-        }
     }
-    m_precision = label("", "bigFont.fnt", 0.34f, {0.f, 0.f});
-    m_precision->setPosition({win.width * 0.015f, win.height * 0.03f});
+    m_precision = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
+    m_precision->setPosition({win.width * kHudLeft, win.height * kPrecisionY});
     m_precision->setColor({255, 255, 255});
     this->addChild(m_precision);
     // v0.3.1: the blue ring above the "25+" line opens the pitch popup. The menu only catches touches on the icon.
@@ -188,30 +284,20 @@ bool ReplayHud::init(int levelTicks) {
 void ReplayHud::refreshText() {
     for (int i = 0; i < gdfwr::kReplayBucketCount; i++) {
         char b[48];
-        std::snprintf(b, sizeof b, "%s : %d", gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
+        std::snprintf(b, sizeof b, "%s: %d", gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
         m_lines[size_t(i)]->setString(b);
         this->layoutLine(i);
     }
     if (!Mod::get()->getSettingValue<bool>("precision-readout")) { m_precision->setString(""); return; }
-    // PROVISIONAL model (Appendix A item 5): the label is the one of the reference, the model is not confirmed yet.
+    // v0.5.5: the number alone. It is "Raw Precision (24h) in sigma/s"; PROVISIONAL model (Appendix A item 5), not confirmed yet.
     double v = gdfwr::rawPrecision24h(m_windows, m_levelTicks);
-    std::string t = "Raw Precision (24h) in sigma/s\n" + gdfwr::formatPrecision(v) + " sigma/s";
-    m_precision->setString(t.c_str());
+    m_precision->setString(gdfwr::formatPrecision(v).c_str());
 }
 void ReplayHud::onPitch(CCObject*) { openPitchPopup(); }
-// The text keeps the place it always had (left, one line every 5.5 % of the height); the chip is as wide as the text and the dot is in its left end.
+// One line every 5.5 % of the height, from the top down.
 void ReplayHud::layoutLine(int i) {
     auto win = CCDirector::get()->getWinSize();
-    float H = win.height * 0.052f, x0 = win.width * 0.010f, y = win.height * (0.84f - 0.055f * float(i));
-    auto* l = m_lines[size_t(i)];
-    float textW = l->getContentSize().width * l->getScale();
-    auto* chip = m_chips[size_t(i)];
-    l->setPosition({chip ? x0 + H * 1.05f : win.width * 0.015f, y});
-    if (chip) {
-        skin::fit(chip, skin::kChip, {H * 1.05f + textW + H * 0.45f, H});
-        chip->setPosition({x0, y - skin::kChipLift * H});
-    }
-    if (auto* d = m_dots[size_t(i)]) d->setPosition({x0 + H * 0.55f, y});
+    m_lines[size_t(i)]->setPosition({win.width * kHudLeft, win.height * (0.84f - 0.055f * float(i))});
 }
 
 void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint where) {

@@ -3,6 +3,9 @@
 Target: **Geometry Dash 2.2091**, **Geode SDK 6.2.0** (as `mod.json` requires; Geode CLI 4.0.0 or newer). Language: C++23.
 Concept and specification: the owner. Specification review and this implementation: Claude.
 
+## What changed in 0.5.5 (Cumulative Difficulty %)
+**Not run in Geometry Dash.** The bottom left of the screen shows how much of the level's total difficulty is behind you (every measured window W weighs 1 / W^1.5, windows above 24 weigh nothing), above the precision number. It shows in a Replay, and in normal play when the open (or loaded) recording is of this level and has a current analysis. Details, export fields and settings: `changelog.md`, "0.5.5".
+
 ## What changed in 0.5.4 (the report: a dash orb press shows 4, the dash itself allows about 22)
 **Not run in Geometry Dash.** A dash press is now judged up to its release; see `changelog.md`, "0.5.4". Ticks that take the dash but fail with the release left where it was are counted and flagged DESYNC.
 

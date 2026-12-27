@@ -610,7 +610,11 @@ void FwAnalysisJob::buildFile() {
     // the numbers of every window as files (JSON and CSV): what ended each side of each window is in there, and nowhere else. Failing to write them changes nothing.
     {
         std::string err;
-        auto files = gdfwr::writeResultFiles(*m_file.fw, m_file.level.name, localTime(), recordingsDir(), err);
+        const auto difficulty = gdfwr::exportDifficulty(m_file, difficultyRules());   // v0.5.5: weight and A% per input, total weight in "summary"
+        std::snprintf(b, sizeof b, "Total difficulty weight: %.6f from %d rated input(s) (1 / window^%.2f, windows above %d weigh nothing).", difficulty.totalWeight,
+                      difficulty.ratedInputs, difficulty.exponent, difficulty.maxWindow);
+        m_proof.push_back(b);
+        auto files = gdfwr::writeResultFiles(*m_file.fw, m_file.level.name, localTime(), recordingsDir(), err, &difficulty);
         if (!files.empty()) {
             std::string line = "Every window is also saved as files (open the .csv in a spreadsheet): ";
             for (size_t i = 0; i < files.size(); i++) line += std::string(i ? ", " : "") + files[i].filename().string();

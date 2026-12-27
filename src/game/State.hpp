@@ -10,6 +10,7 @@
 #include <optional>
 #include <utility>
 
+#include "core/Difficulty.hpp"
 #include "core/Metrics.hpp"
 #include "core/Model.hpp"
 #include "core/Session.hpp"
@@ -231,6 +232,7 @@ struct State {
     bool frameMode = false;
     ProbeState probe;                      // v0.4.4: see ProbeState
     ReplayState replay;
+    bool levelDone = false;                // v0.5.5: the level is finished (end animation / levelComplete) until its next reset; the difficulty label then reads 100.00%
     gdfwr::RealTrace trace;                // v0.3.2: the last real playback, one entry per processCommands call (Jobs.cpp replayBegin / replayEnd)
     // v0.4.12: the real playback BEFORE the last one (same macro, same level), kept to ask whether the game repeats itself; realVsReal = the lines of that comparison (empty: none was made)
     gdfwr::TickSeries prevSeries;
@@ -303,6 +305,8 @@ inline bool foreignButtonChange() {
     return (S.replay.active || S.sim.active) && S.ownButtons == 0;
 }
 
+// v0.5.5: the settings of the Cumulative Difficulty (exponent p, largest rated window), for the label and the exports.
+gdfwr::DifficultyRules difficultyRules();
 std::filesystem::path recordingsDir();
 std::tm localTime();  // thread-safe, portable wrapper
 void notify(std::string const& text, bool good = true);

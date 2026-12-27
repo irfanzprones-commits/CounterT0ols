@@ -106,12 +106,15 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         G::State::get().stepClock.clearMarks();
         G::dropReplayHud();   // v0.4.8: a level that is set up has no playback: no ring display of an earlier one may be in this scene
         if (m_uiLayer) m_uiLayer->addChild(gdfwr::ui::RecHud::create(), 100);
+        G::State::get().levelDone = false;
+        if (m_uiLayer) m_uiLayer->addChild(gdfwr::ui::DifficultyHud::create(this), 99);   // v0.5.5
     }
 
     // Called after a death, a restart and a checkpoint load. The segment tree is built here (Part 1, 2.2).
     void resetLevel() {
         auto& S = G::State::get();
         if (S.sim.active) { PlayLayer::resetLevel(); return; }
+        S.levelDone = false;
         int before = G::tickOf(this);
         if (S.replay.active) {
             G::stopReplay(("Replay stopped at tick " + std::to_string(before) + ": the player died or the level was restarted. The macro does not pass here.").c_str(),
@@ -148,12 +151,14 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
     void playEndAnimationToPos(CCPoint position) {
         auto& S = G::State::get();
         if (S.sim.active) { S.sim.done = true; return; }
+        S.levelDone = true;
         PlayLayer::playEndAnimationToPos(position);
     }
 
     void levelComplete() {
         auto& S = G::State::get();
         if (S.sim.active) { S.sim.done = true; return; }  // verification: no end screen, nothing written to the save data
+        S.levelDone = true;
         if (S.replay.active) G::stopReplay("Replay finished.", gdfwr::TraceEnd::Completed);
         else G::dropReplayHud();
         if (S.session.unfinished()) {

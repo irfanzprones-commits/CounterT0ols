@@ -285,6 +285,17 @@ std::string num(double v) {   // locale independent, fixed 4 decimals
     auto res = std::to_chars(b, b + sizeof b, v, std::chars_format::fixed, 4);
     return std::string(b, res.ptr);
 }
+std::string num8(double v) {  // weights are small (1/99^2): 8 decimals
+    char b[48];
+    auto res = std::to_chars(b, b + sizeof b, v, std::chars_format::fixed, 8);
+    return std::string(b, res.ptr);
+}
+double weightOf(const ExportDifficulty& d, size_t i) { return i < d.weight.size() ? d.weight[i] : 0.0; }
+double pctOf(const ExportDifficulty& d, size_t i) { return i < d.cumulativePct.size() ? d.cumulativePct[i] : 0.0; }
+// the two per-input fields of the JSON (empty without a difficulty)
+std::string difficultyJson(const ExportDifficulty* d, size_t i) {
+    return d ? ", \"weight\": " + num8(weightOf(*d, i)) + ", \"cumulativeDifficultyPct\": " + num(pctOf(*d, i)) : std::string();
+}
 std::string sets(const IntervalSet& s) {
     std::string o = "[";
     for (size_t i = 0; i < s.pieces().size(); i++) { if (i) o += ","; o += "[" + std::to_string(s.pieces()[i].lo) + "," + std::to_string(s.pieces()[i].hi) + "]"; }
@@ -310,7 +321,7 @@ std::string blockerCsv(const EdgeBlocker& b) {
 
 }  // namespace
 
-std::string toJson(const ResultStore& s) {
+std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
     const ResultHeader& h = s.header;
     std::string o = "{\n";
     o += "  \"format\": " + esc(h.spec) + ",\n";
@@ -336,12 +347,15 @@ std::string toJson(const ResultStore& s) {
     o += "  \"run\": {\"startedUtc\": " + std::to_string(h.startedUtc) + ", \"finishedUtc\": " + std::to_string(h.finishedUtc) + ", \"trials\": " + std::to_string(h.trials) +
          ", \"ticksSimulated\": " + std::to_string(h.ticksSimulated) + ", \"canaries\": " + std::to_string(h.canaries) + ", \"complete\": " + (s.complete ? "true" : "false") +
          ", \"abortCode\": " + esc(s.abortCode) + ", \"abortMessage\": " + esc(s.abortMessage) + "},\n";
+    if (difficulty)
+        o += "  \"summary\": {\"totalDifficultyWeight\": " + num8(difficulty->totalWeight) + ", \"ratedInputs\": " + std::to_string(difficulty->ratedInputs) +
+             ", \"difficultyExponent\": " + num(difficulty->exponent) + ", \"difficultyMaxWindow\": " + std::to_string(difficulty->maxWindow) + "},\n";
     o += "  \"notes\": [";
     for (size_t i = 0; i < s.notes.size(); i++) { if (i) o += ", "; o += esc(s.notes[i]); }
     o += "],\n  \"inputs\": [\n";
     for (size_t i = 0; i < s.inputs.size(); i++) {
         const auto& e = s.inputs[i];
-        o += "    {\"i\": " + std::to_string(i) + ", \"tick\": " + std::to_string(e.tick) + ", \"player\": " + std::to_string(e.player + 1) + ", \"edge\": \"" + edgeName(e.edge) + "\", \"seq\": " + std::to_string(e.seq) + (p.tapRule ? std::string(", \"tap\": ") + (s.isTap(e.seq) ? "true" : "false") : std::string()) + "}";
+        o += "    {\"i\": " + std::to_string(i) + ", \"tick\": " + std::to_string(e.tick) + ", \"player\": " + std::to_string(e.player + 1) + ", \"edge\": \"" + edgeName(e.edge) + "\", \"seq\": " + std::to_string(e.seq) + (p.tapRule ? std::string(", \"tap\": ") + (s.isTap(e.seq) ? "true" : "false") : std::string()) + difficultyJson(difficulty, i) + "}";
         o += i + 1 < s.inputs.size() ? ",\n" : "\n";
     }
     o += "  ],\n";
@@ -362,7 +376,7 @@ std::string toJson(const ResultStore& s) {
     for (size_t i = 0; i < s.records.size(); i++) {
         const WindowRecord& w = s.records[i];
         o += "    {\"input\": " + std::to_string(w.input) + ", \"tick\": " + std::to_string(w.tick) + ", \"player\": " + std::to_string(w.player + 1) + ", \"edge\": \"" + edgeName(w.edge) +
-             "\", \"status\": " + esc(statusName(w.status)) + (p.tapRule ? std::string(", \"tap\": ") + (s.isTap(w.seq) ? "true" : "false") : std::string()) + ", \"limits\": {\"early\": " + esc(limitName(w.limitEarly)) + ", \"late\": " + esc(limitName(w.limitLate)) +
+             "\", \"status\": " + esc(statusName(w.status)) + (p.tapRule ? std::string(", \"tap\": ") + (s.isTap(w.seq) ? "true" : "false") : std::string()) + difficultyJson(difficulty, w.input) + ", \"limits\": {\"early\": " + esc(limitName(w.limitEarly)) + ", \"late\": " + esc(limitName(w.limitLate)) +
              "}, \"totalExact\": " + (w.totalExact ? "true" : "false") + ",\n";
         const int rawTicks = w.primaryRaw() ? w.primaryRaw()->ticks() : 0, effTicks = w.primaryEffective() ? w.primaryEffective()->ticks() : 0;
         const WindowTime rawTime = w.primaryRaw() ? windowTime(s.warp, w.tick + w.rawOrigin + w.primaryRaw()->lo, w.tick + w.rawOrigin + w.primaryRaw()->hi) : WindowTime{};
@@ -462,9 +476,13 @@ static std::string csvField(const std::string& s) {
     return o + "\"";
 }
 
-std::string toCsv(const ResultStore& s) {
+std::string toCsv(const ResultStore& s, const ExportDifficulty* difficulty) {
     std::string o = "input,tick,player,edge,status,headline_ticks,raw_basis,raw_origin,effective_ticks,pieces,limit_early,limit_late,range_lo,range_hi,horizon,trials,screen_false_passes,"
-                    "linked,partner_tick,early_end,early_death_tick,early_ticks_after,late_end,late_death_tick,late_ticks_after,later_limit,tap,note,desync_ticks,headline_rt_frames,headline_rt_ms,effective_rt_frames,effective_rt_ms,timewarp_min,timewarp_max\n";
+                    "linked,partner_tick,early_end,early_death_tick,early_ticks_after,late_end,late_death_tick,late_ticks_after,later_limit,tap,note,desync_ticks,headline_rt_frames,headline_rt_ms,effective_rt_frames,effective_rt_ms,timewarp_min,timewarp_max";
+    o += difficulty ? ",weight,cumulativeDifficultyPct\n" : "\n";
+    auto difficultyColumns = [&](size_t i) {
+        return difficulty ? "," + num8(weightOf(*difficulty, i)) + "," + num(pctOf(*difficulty, i)) : std::string();
+    };
     // v0.5.2: an unwarped width is written as the same integer as its tick count; a result whose time warp is unknown leaves the six columns empty
     auto rtColumns = [&](const WindowTime& head, const WindowTime& eff) {
         if (!s.warpRecorded) return std::string(",,,,,,");
@@ -479,7 +497,7 @@ std::string toCsv(const ResultStore& s) {
             const auto& e = s.inputs[next];
             if (e.edge != Edge::Release || !s.isTap(e.seq)) continue;
             if (std::any_of(s.records.begin(), s.records.end(), [&](const WindowRecord& w) { return w.input == next; })) continue;
-            o += std::to_string(next) + "," + std::to_string(e.tick) + "," + std::to_string(e.player + 1) + ",release,not-measured" + std::string(22, ',') + "1,tap mode: the release does nothing,0,,,,,,\n";
+            o += std::to_string(next) + "," + std::to_string(e.tick) + "," + std::to_string(e.player + 1) + ",release,not-measured" + std::string(22, ',') + "1,tap mode: the release does nothing,0,,,,,," + difficultyColumns(next) + "\n";
         }
     };
     for (const auto& w : s.records) {
@@ -490,7 +508,7 @@ std::string toCsv(const ResultStore& s) {
              std::to_string(w.headlineTicks()) + "," + rawBasisName(w.rawBasis) + "," + std::to_string(w.rawOrigin) + "," + std::to_string(w.effectiveTicks()) + "," +
              std::to_string(w.effective.pieceCount()) + "," + limitName(w.limitEarly) + "," + limitName(w.limitLate) + "," + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "," +
              (w.toCompletion ? "completion" : "screen") + "," + std::to_string(w.trials) + "," + std::to_string(w.screenFalsePasses) + "," +
-             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + "\n";
+             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + difficultyColumns(w.input) + "\n";
     }
     notMeasuredRows(s.inputs.size());
     return o;

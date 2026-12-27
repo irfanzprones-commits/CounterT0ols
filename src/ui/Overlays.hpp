@@ -10,6 +10,7 @@
 
 #include "Cursor.hpp"
 #include "core/Analysis.hpp"
+#include "core/Difficulty.hpp"
 #include "core/Metrics.hpp"
 
 namespace gdfwr::ui {
@@ -25,6 +26,27 @@ private:
     geode::NineSlice* m_pill = nullptr;     // v0.4.4: hud_rec_pill behind the text, as wide as the text (null when the texture is missing)
     cocos2d::CCSprite* m_dot = nullptr;     // the dot at the left end of the pill, in the colour of the text
     float m_pillW = 0.f;
+};
+
+// v0.5.5: the Cumulative Difficulty label ("0.00%") at the bottom left, above the precision number. One per play layer (ReplayHud lives for one playback only), so
+// it works in normal play as well as in a Replay, and the 100.00% of a finished level stays on screen. Never takes touches.
+class DifficultyHud : public cocos2d::CCNode {
+public:
+    static DifficultyHud* create(PlayLayer* pl);
+    bool init(PlayLayer* pl);
+    void update(float dt) override;
+private:
+    void refreshCurve(gdfwr::DifficultyRules const& rules, float dt);
+    PlayLayer* m_pl = nullptr;                 // the layer this node is a child of
+    cocos2d::CCLabelBMFont* m_label = nullptr;
+    int64_t m_levelId = 0;
+    uint64_t m_levelHash = 0;                  // computed once: the level does not change while its layer lives
+    gdfwr::DifficultyCurve m_curve;
+    bool m_haveData = false;                   // the curve is made of numbers that belong to what is being played
+    bool m_wasReplay = false;
+    uint64_t m_sourceKey = 0;                  // what the curve was made from
+    float m_sinceCheck = 0.f;
+    std::string m_text;
 };
 
 // Replay HUD (Part 9): bucket counters on the LEFT, precision readout BOTTOM LEFT, a ring at every action.
@@ -57,8 +79,6 @@ private:
     void paintRing(Ring& r, float opacity);
     void onPitch(cocos2d::CCObject*);
     std::array<cocos2d::CCLabelBMFont*, gdfwr::kReplayBucketCount> m_lines{};
-    std::array<geode::NineSlice*, gdfwr::kReplayBucketCount> m_chips{};   // v0.4.4: hud_chip behind each counter (null entries when the texture is missing)
-    std::array<cocos2d::CCSprite*, gdfwr::kReplayBucketCount> m_dots{};   // hud_dot in the colour of the counter
     std::array<int, gdfwr::kReplayBucketCount> m_count{};
     std::vector<Ring> m_rings;
     float m_hold = gdfwr::kRingHoldDefault, m_fade = gdfwr::kRingFadeDefault;

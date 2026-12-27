@@ -1,3 +1,12 @@
+# 0.5.5-alpha.1 - Cumulative Difficulty %, plainer HUD
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **HUD.** The counters read "25+: 0" (no chips, no dots, stronger colours, also on the rings). The precision readout is the number alone ("0.00" = Raw Precision (24h) in sigma/s). Above it: the new difficulty label ("0.00%").
+- **Cumulative Difficulty (A%).** A measured input with a window W weighs 1 / W^p (p = 1.5; setting), windows above 24 (setting) weigh nothing. A% = weight of the inputs up to the current tick / total weight. The rated inputs and their W are those of the counters: under a time warp the real time in frames, "N+" as N.
+- **Where it shows.** In a Replay, and in normal play when the open recording is of this level and has a current analysis (not from a start position, not in a platformer level). 0.00% again after a death or restart (Practice Mode: the value at the checkpoint). 100.00% when the level is completed. It is cut to two decimals, so it never reads 100.00% early.
+- **Export.** `_windows.json`: "summary" with `totalDifficultyWeight`; `weight` and `cumulativeDifficultyPct` on every input and window. `_windows.csv`: the same two as the last columns. They use the settings of the moment of Analyze: change p or the cap, then Analyze again for new files.
+- **Partial analysis** (Save point, Cancel): unmeasured inputs weigh nothing, so A% is a share of the measured part only.
+- **New settings.** Show Difficulty %, exponent p, largest rated window, move right/left, move up/down, size.
+
 # 0.5.4-alpha.2 - dash press: a death before the release ends the window
 **Not run in Geometry Dash** (Geode-free suites; the "dua1" result of alpha.1 replayed through the label code; glue syntax check against stubs).
 - **The report.** "dua1" shows 22+ for the dash press at 181 (ticks 167 to 188).

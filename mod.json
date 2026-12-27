@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.4-alpha.2",
+	"version": "v0.5.5-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -346,8 +346,54 @@
 		"precision-readout": {
 			"type": "bool",
 			"name": "Show precision readout",
-			"description": "Raw Precision (24h) in sigma/s at the bottom left of the replay. PROVISIONAL: the model is not confirmed yet.",
+			"description": "The number at the bottom left of the replay (for example 0.00): Raw Precision (24h) in sigma/s. PROVISIONAL: the model is not confirmed yet.",
 			"default": true
+		},
+		"difficulty-show": {
+			"type": "bool",
+			"name": "Show Difficulty %",
+			"description": "Cumulative Difficulty at the bottom left: how much of the level's total difficulty is behind you. Shown in a Replay, and in normal play when the open recording is of this level and has a current analysis.",
+			"default": true
+		},
+		"difficulty-exponent": {
+			"type": "float",
+			"name": "Difficulty: exponent p",
+			"description": "An input with a window of W ticks weighs 1 / W^p. 1.0 = linear, 1.5 = balanced, 2.0 = strict (tight windows count for much more).",
+			"default": 1.5,
+			"min": 0.0,
+			"max": 4.0
+		},
+		"difficulty-max-window": {
+			"type": "int",
+			"name": "Difficulty: largest rated window",
+			"description": "Windows above this many ticks weigh nothing (24: everything on the 25+ line is ignored).",
+			"default": 24,
+			"min": 1,
+			"max": 99
+		},
+		"difficulty-offset-x": {
+			"type": "float",
+			"name": "Difficulty %: move right / left",
+			"description": "Moves the label from its place at the bottom left (positive = right).",
+			"default": 0.0,
+			"min": -600.0,
+			"max": 600.0
+		},
+		"difficulty-offset-y": {
+			"type": "float",
+			"name": "Difficulty %: move up / down",
+			"description": "Moves the label from its place at the bottom left (positive = up).",
+			"default": 0.0,
+			"min": -320.0,
+			"max": 320.0
+		},
+		"difficulty-scale": {
+			"type": "float",
+			"name": "Difficulty %: size",
+			"description": "1.0 = the same size as the other numbers.",
+			"default": 1.0,
+			"min": 0.2,
+			"max": 4.0
 		},
 		"ring-hold": {
 			"type": "float",

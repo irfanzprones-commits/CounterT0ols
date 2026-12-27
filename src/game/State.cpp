@@ -83,6 +83,14 @@ std::string describeCode(std::string const& c) {
     return c;
 }
 
+gdfwr::DifficultyRules difficultyRules() {
+    auto* mod = Mod::get();
+    gdfwr::DifficultyRules r;
+    r.exponent = mod->getSettingValue<double>("difficulty-exponent");
+    r.maxWindow = int(mod->getSettingValue<int64_t>("difficulty-max-window"));
+    return r;
+}
+
 void resetTpsWatch() {
     auto& S = State::get();
     S.tpsWatch.reset();

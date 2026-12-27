@@ -26,8 +26,8 @@ const char* replayBucketLabel(ReplayBucket b) {
     return n[int(b)];
 }
 uint32_t replayBucketColor(ReplayBucket b) {
-    // 13-24 and 25+ are new in v2 [DECISION: colours]; the others are the ones of 9.6.
-    static const uint32_t c[] = {0xE3B5FF, 0xB48CFF, 0x7B7BFF, 0x7DB8FF, 0x7CF08A, 0xFFFFFF, 0xFFF27A, 0xFFA85C, 0xFF5C5C};
+    // v0.5.5: the stronger colours of the owner's reference picture (they replace the paler ones of 9.6).
+    static const uint32_t c[] = {0xDB8AD5, 0x9C69CC, 0x6C87FA, 0x39A8FC, 0x57DB5A, 0xFFFFFF, 0xFFE400, 0xFC8700, 0xFC3939};
     return c[int(b)];
 }
 

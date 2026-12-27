@@ -493,11 +493,12 @@ SaveResult saveAtomic(const std::filesystem::path& path, const GdfwrFile& f, boo
 }
 
 std::vector<std::filesystem::path> writeResultFiles(const fw::ResultStore& r, const std::string& levelName, const std::tm& when,
-                                                    const std::filesystem::path& dir, std::string& error) {
+                                                    const std::filesystem::path& dir, std::string& error,
+                                                    const fw::ExportDifficulty* difficulty) {
     std::vector<std::filesystem::path> written;
     const std::string base = defaultFileName(levelName, when, true, "");   // "Level_2026-11-23_0457"
     struct Item { const char* suffix; std::string text; };
-    std::vector<Item> items{{"_windows.json", fw::toJson(r)}, {"_windows.csv", fw::toCsv(r)}};
+    std::vector<Item> items{{"_windows.json", fw::toJson(r, difficulty)}, {"_windows.csv", fw::toCsv(r, difficulty)}};
     if (std::any_of(r.records.begin(), r.records.end(), [](const fw::WindowRecord& w) { return !w.runs.empty(); })) items.push_back({"_runs.csv", fw::toRunsCsv(r)});
     if (!r.grid.rows.empty()) items.push_back({"_grid.csv", fw::toGridCsv(r)});
     for (const Item& it : items) {

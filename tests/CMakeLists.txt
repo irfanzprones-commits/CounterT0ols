@@ -21,6 +21,10 @@ add_executable(gdfwr_edit_tests test_edit.cpp ${CORE} ${ANALYSIS})
 target_include_directories(gdfwr_edit_tests PRIVATE ${SRC} ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME edit COMMAND gdfwr_edit_tests WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
+add_executable(gdfwr_difficulty_tests test_difficulty.cpp ${CORE} ${ANALYSIS})
+target_include_directories(gdfwr_difficulty_tests PRIVATE ${SRC} ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME difficulty COMMAND gdfwr_difficulty_tests)
+
 file(GLOB ANALYSIS_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/test_analysis_*.cpp)
 add_executable(gdfwr_analysis_tests ${ANALYSIS_TESTS} ${ANALYSIS} ${SRC}/core/Util.cpp)
 target_include_directories(gdfwr_analysis_tests PRIVATE ${SRC} ${CMAKE_CURRENT_SOURCE_DIR})

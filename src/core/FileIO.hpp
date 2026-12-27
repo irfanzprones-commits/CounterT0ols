@@ -4,6 +4,7 @@
 #include <filesystem>
 
 #include "Model.hpp"
+#include "analysis/ResultIO.hpp"   // fw::ExportDifficulty
 
 namespace gdfwr {
 
@@ -50,8 +51,10 @@ bool writeAtomicBytes(const std::filesystem::path& path, const std::vector<uint8
 // The numbers of a finished analysis as two files next to the recording: every window as JSON (limits, samples, what ended each end) and one row per window as
 // CSV, both readable without the mod. The names are "<Level>_<date>_<time>_windows.json / .csv". Returns the files written; `error` says what failed. A
 // failure here never affects the analysis or the .gdfwr file.
+// v0.5.5: with `difficulty` (core/Difficulty.hpp exportDifficulty) the two files also carry the Cumulative Difficulty.
 std::vector<std::filesystem::path> writeResultFiles(const fw::ResultStore& r, const std::string& levelName, const std::tm& when,
-                                                    const std::filesystem::path& dir, std::string& error);
+                                                    const std::filesystem::path& dir, std::string& error,
+                                                    const fw::ExportDifficulty* difficulty = nullptr);
 
 std::string sanitizeFileName(std::string s);
 std::string defaultFileName(const std::string& levelName, const std::tm& t, bool withTime, const std::string& ext);

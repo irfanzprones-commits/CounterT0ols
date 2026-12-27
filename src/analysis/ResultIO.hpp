@@ -27,9 +27,20 @@ std::vector<uint8_t> serializeResult(const ResultStore& r, uint16_t format = kRe
 // false + `err` on any malformed input (truncated data, impossible counts, unknown enum values, windows that are not sorted pieces, ...).
 bool parseResult(const uint8_t* data, size_t size, ResultStore& out, std::string& err);
 
+// v0.5.5: Cumulative Difficulty (A%) beside the windows. It is computed by core/Difficulty.hpp (the analysis library does not know the replay rules) and only WRITTEN
+// here. `weight` and `cumulativePct` are indexed like ResultStore::inputs; a missing entry is written as 0.
+struct ExportDifficulty {
+    double exponent = 1.5;
+    int maxWindow = 24;
+    double totalWeight = 0;
+    int ratedInputs = 0;
+    std::vector<double> weight, cumulativePct;
+};
+
 // All numbers are written without any locale dependence. Milliseconds are real time (TimeWarp.hpp); a result of format 7 or older assumes a time warp of 1.
-std::string toJson(const ResultStore& r);
-std::string toCsv(const ResultStore& r);
+// With `difficulty` the JSON gets a "summary" (totalDifficultyWeight) and both get `weight` / `cumulativeDifficultyPct` per input; without it the output is as before.
+std::string toJson(const ResultStore& r, const ExportDifficulty* difficulty = nullptr);
+std::string toCsv(const ResultStore& r, const ExportDifficulty* difficulty = nullptr);
 std::string toRunsCsv(const ResultStore& r);   // every run of every window
 std::string toGridCsv(const ResultStore& r);   // every combination of the grid test
 
