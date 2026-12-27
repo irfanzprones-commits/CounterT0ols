@@ -174,6 +174,7 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
     }
     tick_ = e.tick;
     isPress_ = e.edge == Edge::Press;
+    if (opt_.freeAbove > 0) warp_ = warpTimeline(base_.samples);
     // Tap rule: a press applied in a tap mode moves alone (its release follows only once the press would pass it). Linked model: the next input of the same player moves along.
     tapPress_ = isPress_ && std::find(opt_.tapPresses.begin(), opt_.tapPresses.end(), e.seq) != opt_.tapPresses.end();
     dash_ = std::find(opt_.dashInputs.begin(), opt_.dashInputs.end(), e.seq) != opt_.dashInputs.end();
@@ -548,12 +549,21 @@ std::optional<Query> InputSearch::next() {
                 }
                 phase_ = Phase::Extend;
                 break;
-            case Phase::Extend:
-                for (int s = 0; s < 2; s++)
-                    if (ext_[s].active) { pending_ = screenQuery(ext_[s].next); return pending_; }
+            case Phase::Extend: {
+                const bool any = ext_[0].active || ext_[1].active;
+                freeStop_ = any && freeNow();
+                if (any && !freeStop_) {
+                    int s = ext_[0].active ? 0 : 1;
+                    // skipping free clicks: the two sides take turns, so that room on the late side is found before the early side has been followed to its end
+                    if (opt_.freeAbove > 0 && ext_[0].active && ext_[1].active && ext_[1].next - scanHi_ < scanLo_ - ext_[0].next) s = 1;
+                    pending_ = screenQuery(ext_[s].next);
+                    return pending_;
+                }
                 phase_ = Phase::Confirm;
                 break;
+            }
             case Phase::Confirm:
+                if (freeStop_ && !freeNow()) { phase_ = Phase::Extend; break; }   // a confirming run shrank the window: it is measured further after all
                 if (opt_.horizon != HorizonPolicy::Screen)
                     if (auto t = nextConfirm()) { pending_ = chosenQuery(*t, true, false); return pending_; }
                 buildRepeatQueue();
@@ -671,6 +681,20 @@ void InputSearch::feed(const Query& q, const Outcome& o) {
     if (phase_ == Phase::Extend) advanceExtension(q.tau, o);
 }
 
+// Free = the number that would be reported for this click is already past the limit. The raw window decides, not the effective one: a tight press that can also be made
+// early and wait in the buffer has a wide effective window and is not free. Nothing is skipped while the raw window cannot be told.
+bool InputSearch::freeNow() const {
+    if (opt_.freeAbove <= 0 || unknown_) return false;
+    WindowRecord w;
+    w.effective = pass_;
+    rawWindow(w);
+    if (!w.rawResolved()) return false;
+    const auto p = w.primaryRaw();
+    if (!p) return false;
+    const int action = tick_ + w.rawOrigin;
+    return framesClass(windowTime(warp_, action + p->lo, action + p->hi).frames) > opt_.freeAbove;
+}
+
 std::optional<int> InputSearch::nextConfirm() const {
     std::set<int> cand;
     for (const auto& p : pass_.pieces()) {
@@ -685,7 +709,7 @@ std::optional<int> InputSearch::nextConfirm() const {
 void InputSearch::buildRepeatQueue() {
     repeatQueue_.clear();
     repeatPos_ = 0;
-    if (opt_.repeats <= 0) return;
+    if (opt_.repeats <= 0 || freeStop_) return;
     std::set<int> taus;
     for (const auto& p : pass_.pieces()) {
         // each edge pass with the sample just outside it (explicitly paired: for a piece of one tick lo == hi, so the side cannot be inferred from the value)
@@ -853,8 +877,8 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
     };
     bool unresolved = false;
     if (primary) {
-        w.limitEarly = sideEnd(primary->lo - 1, limitEarly_, unresolved);
-        w.limitLate = sideEnd(primary->hi + 1, limitLate_, unresolved);
+        w.limitEarly = sideEnd(primary->lo - 1, freeStop_ && ext_[0].active ? Limit::RangeCap : limitEarly_, unresolved);
+        w.limitLate = sideEnd(primary->hi + 1, freeStop_ && ext_[1].active ? Limit::RangeCap : limitLate_, unresolved);
     }
     // the total passing time is exact when no piece touches a limit
     w.totalExact = true;
@@ -890,6 +914,7 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
         for (const std::string& t : {said(primary->lo - 1, "early"), said(primary->hi + 1, "late")})
             if (!t.empty()) w.note += (w.note.empty() ? "" : "; ") + t;
     }
+    if (freeStop_) w.note += (w.note.empty() ? "" : "; ") + std::string(kFreeClickNote);
     return w;
 }
 

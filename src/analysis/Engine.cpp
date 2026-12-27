@@ -299,6 +299,8 @@ void Engine::prepareSearch() {
             if (dash.count(r.seq) && resume_->isTap(r.seq)) continue;                    // measured before the dash orb rule: measure again
             if (oldDashPress(r)) continue;                                               // measured before the dash press rule
             if (r.status != Status::Exact && r.status != Status::AtLeast) continue;     // Dead is found again by the dead phase; Unknown / Unstable are measured again
+            // a skipped free click is measured again when free clicks are now measured in full, or when the limit is now above what was proven
+            if (r.freeSkipped() && (opt_.search.freeAbove == 0 || framesClass(resume_->headlineTime(r).frames) <= opt_.search.freeAbove)) continue;
             store_.records.push_back(r);
             resumedInputs_.insert(r.input);
             kept++;

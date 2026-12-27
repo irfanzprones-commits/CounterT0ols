@@ -51,6 +51,8 @@ FwSettings readFwSettings() {
     o.canaryEvery = clampInt(m->getSettingValue<int64_t>("fw-canary-every"), 0, 500);
     o.pruneDead = m->getSettingValue<bool>("fw-prune-dead");
     o.maxTrials = uint64_t(std::max<int64_t>(0, m->getSettingValue<int64_t>("fw-max-trials")));
+    // free clicks: skipped unless asked for. The limit is the widest window that still gets a ring or a difficulty weight
+    o.search.freeAbove = m->getSettingValue<bool>("fw-measure-free") ? 0 : std::max(gdfwr::kRingMaxWindow, difficultyRules().maxWindow);
     o.baseline.replays = clampInt(m->getSettingValue<int64_t>("fw-baseline-replays"), 2, 5);
     s.realPlaybackRequired = m->getSettingValue<std::string>("fw-proof") != "self-consistent";
     s.tracePlayback = m->getSettingValue<bool>("trace-playback");
@@ -173,10 +175,13 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
     if (m_practice.active && m_file.fw) e->keepOutsideRange(*m_file.fw);   // the windows before the checkpoint stay, where they are of the same measurement
     // v0.4.8 (save point): an earlier run of this macro that was stopped (Save point, Cancel, a budget) is where this one starts. The engine takes over the windows it finished
     // when the measurement is the same (same inputs, same baseline, same options) and measures everything else again; a complete result is never continued, it is replaced.
-    if (!m_opt.baselineOnly && m_file.fw && !m_file.fw->complete) {
+    // The one exception: "Free clicks: Full" on a result that skipped some keeps the other windows and measures only the skipped ones.
+    const bool measureSkipped = m_opt.search.freeAbove == 0 && m_file.fw &&
+                                std::any_of(m_file.fw->records.begin(), m_file.fw->records.end(), [](auto const& r) { return r.freeSkipped(); });
+    if (!m_opt.baselineOnly && m_file.fw && (!m_file.fw->complete || measureSkipped)) {
         m_resumedWindows = 0;
         for (auto const& r : m_file.fw->records)
-            if (r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast) m_resumedWindows++;
+            if ((r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast) && !(measureSkipped && r.freeSkipped())) m_resumedWindows++;
         if (m_resumedWindows > 0) e->resumeFrom(*m_file.fw);
     }
     return e;

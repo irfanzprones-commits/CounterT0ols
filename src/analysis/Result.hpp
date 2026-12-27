@@ -83,6 +83,9 @@ inline constexpr int kLaterLimitTicks = 120;
 // before the rule and is measured again.
 inline constexpr const char* kDashPressNote = "dash press: judged up to its release";
 
+// In the note of a window whose search was stopped early because the click is free (SearchOptions::freeAbove). Its width is a lower bound.
+inline constexpr const char* kFreeClickNote = "free click: not measured further";
+
 struct EdgeBlocker {              // how one side of a window ends: the first offset outside it, and what happened there
     bool tested = false;          // that offset was tested
     int tau = 0;                  // the offset, counted from the recorded tick
@@ -129,6 +132,7 @@ struct WindowRecord {
     int effectiveTicks() const;
     int desyncTicks() const;      // how many of the headlineTicks() are desync ticks
     bool headlineAtLeast() const { return status == Status::AtLeast; }
+    bool freeSkipped() const { return note.find(kFreeClickNote) != std::string::npos; }
     int dashPressReleaseTick() const;   // a dash press judged by the dash press rule: the release tick it was judged up to (read from the note); -1 = any other window
     // What ended the window on each side. blockerAt(): the sample at one offset. headlineBlockers(): the first offsets outside the HEADLINE window (the raw primary
     // piece, or the effective one when the raw window could not be resolved); nothing tested = `tested` false.

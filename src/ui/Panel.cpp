@@ -705,7 +705,7 @@ protected:
 };
 
 // ---- the panel ------------------------------------------------------------------------------------------------------------------
-enum Tag { tRecord = 1, tStop, tPause, tAnalyze, tReplay, tEdit, tPitch, tSave, tSaveAs, tLoad, tImport, tExport, tPractice, tRecordings, tPathfinder };
+enum Tag { tRecord = 1, tStop, tPause, tAnalyze, tReplay, tEdit, tPitch, tSave, tSaveAs, tLoad, tImport, tExport, tPractice, tRecordings, tPathfinder, tFree };
 class GdfwrPanel;
 GdfwrPanel* s_panel = nullptr;  // the open panel, cleared by its destructor
 
@@ -787,6 +787,11 @@ protected:
                 m_btn[tag] = btn;
             }
         }
+        // the free-click option: an Analysis setting, under the short Recorder column (the Analysis column is full)
+        auto freeBtn = CCMenuItemSpriteExtra::create(spriteFor(tFree), this, menu_selector(GdfwrPanel::onBtn));
+        freeBtn->setTag(tFree);
+        m_buttonMenu->addChildAtPosition(freeBtn, Anchor::BottomLeft, {w * 0.17f, h * (0.535f - 0.092f * 4.f)});
+        m_btn[tFree] = freeBtn;
         auto close = CCMenuItemSpriteExtra::create(skin::textButton("Close"), this, menu_selector(GdfwrPanel::onClose));
         // under the short Recorder column: the Analysis column's sixth button is where Close would be in the middle
         m_buttonMenu->addChildAtPosition(close, Anchor::BottomLeft, {w * 0.17f, h * 0.075f});
@@ -818,6 +823,13 @@ protected:
                 if (on) G::notify("Analyze now places checkpoints by itself, so trials start shortly before each click. A Practice Mode checkpoint of yours (placed after Replay) limits it to the clicks after it.", false);
                 break;
             }
+            case tFree: {
+                const bool full = !Mod::get()->getSettingValue<bool>("fw-measure-free");
+                Mod::get()->setSettingValue<bool>("fw-measure-free", full);
+                G::notify(full ? "Analyze now measures free clicks in full (slower). On a result that skipped some, only those are measured."
+                               : "Analyze now stops at a free click (more than 24 ticks of room by default) and shows it as \"+\".", false);
+                break;
+            }
             case tSave: doSave(false); break;
             case tSaveAs: doSave(true); break;
             case tLoad: pickFile(file::PickMode::OpenFile, "GDFWR recording", {".gdfwr"}, G::recordingsDir(), [](std::filesystem::path p) { ensureSaved([p] { loadFrom(p); }); }); break;
@@ -846,6 +858,7 @@ private:
             case tRecordings: return "Recordings";
             case tPathfinder: return "Pathfinder";
             case tPractice: return Mod::get()->getSettingValue<bool>("use-practice-mode") ? "Use Practice: On" : "Use Practice: Off";
+            case tFree: return Mod::get()->getSettingValue<bool>("fw-measure-free") ? "Free clicks: Full" : "Free clicks: Skip";
             default: return "Export";
         }
     }
@@ -862,6 +875,7 @@ private:
             case tRecordings: return "library";
             case tPathfinder: return "pathfinder";
             case tPractice: return "play";
+            case tFree: return "check";
             case tSave: return "save";
             case tSaveAs: return "save_as";
             case tLoad: return "load";
@@ -881,6 +895,7 @@ private:
             case tReplay: active = s.replay.active; break;
             case tAnalyze: active = s.sim.active; break;
             case tPractice: active = Mod::get()->getSettingValue<bool>("use-practice-mode"); break;
+            case tFree: active = Mod::get()->getSettingValue<bool>("fw-measure-free"); break;
             default: break;
         }
         if (active) return skin::Look::On;
@@ -916,7 +931,7 @@ private:
             case tImport: return rec ? "Stop recording first." : pl ? "" : "Open the level first.";
             case tPitch: return {};  // ring pitch is always configurable
             case tPathfinder: return "Pathfinder is not available yet.";   // always off
-            case tPractice: return s.sim.active ? "An analysis is running." : "";
+            case tPractice: case tFree: return s.sim.active ? "An analysis is running." : "";
         }
         return {};
     }

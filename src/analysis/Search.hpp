@@ -117,6 +117,9 @@ struct SearchOptions {
     bool desync = false;               // v0.4.16: the desync rule (see above)
     int desyncRange = 3;               // how far the next input may be moved by the downstream survival check, either way
     std::vector<uint32_t> idlePresses; // desync rule: presses (by seq) in a tap mode, whose release does nothing downstream (tapPresses count too)
+    // FREE CLICKS. > 0: once the window that would be reported (raw primary piece, in real-time frames) is wider than this, the search stops extending it: the two ends are
+    // still confirmed as usual, there are no repeats, the record says AtLeast and carries kFreeClickNote. 0 (the library default) = every window is measured in full.
+    int freeAbove = 0;
 };
 
 // Pieces of up to this many ticks have every pass confirmed when the desync rule is on (the same size up to which a ring is drawn).
@@ -233,6 +236,7 @@ private:
     std::optional<Query> nextDesyncQuery();
     void acceptDesync(const Query& q, const Outcome& o);
     std::optional<int> nextConfirm() const;
+    bool freeNow() const;                                          // is the window found so far already a free click (SearchOptions::freeAbove)?
     void buildRepeatQueue();
     void rawWindow(WindowRecord& w) const;
     int prefixSafeTick(const std::vector<InputEvent>& list) const;   // the first tick at which `list` can differ from the baseline's inputs (0 = unknown / not the baseline's list)
@@ -284,6 +288,8 @@ private:
     std::set<int> confirmed_;
     std::set<int> demoted_;                       // passed screening, failed the run to the end
     std::set<int> localTaus_;                     // v0.4.8: offsets whose deciding run was a local one (residualLocal): a pass among them is proven only until the next click
+    bool freeStop_ = false;                       // the extension was stopped because the click is free (taken back if a confirming run shrinks the window again)
+    WarpTimeline warp_;                           // the baseline's time warp (only filled when freeAbove > 0)
     uint32_t trials_ = 0, screenFalsePasses_ = 0;
     bool unstable_ = false, unknown_ = false;
     std::string unknownWhy_;

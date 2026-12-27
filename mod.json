@@ -325,6 +325,12 @@
 			"min": 0,
 			"max": 500
 		},
+		"fw-measure-free": {
+			"type": "bool",
+			"name": "Measure free clicks in full",
+			"description": "A free click has more than 24 ticks of room (or more than the largest rated difficulty window, if that is set higher): it gets no ring and weighs nothing. OFF (default): Analyze stops as soon as a click is shown to be free and lists it with a +. ON: every free click is measured to its real width (up to about 100 more runs each). Turning it ON and pressing Analyze again measures only the skipped clicks when nothing else has changed.",
+			"default": false
+		},
 		"fw-prune-dead": {
 			"type": "bool",
 			"name": "Look for dead clicks",
