@@ -8,5 +8,7 @@ const IFormatReader& gdrJsonReader();
 const IFormatReader& slc3Reader();
 const IFormatReader& cmlReader();
 const IFormatReader& amlReader();
+// Convert.cpp: ReplayBot, zBot, xBot, KD-BOT, yBot, Rush, Mega Hack, TASbot, Echo, Universal, plain text, and the refusal of x-position macros.
+const std::vector<const IFormatReader*>& convertReaders();
 
 }  // namespace gdfwr

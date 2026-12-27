@@ -5,6 +5,7 @@
 #include <climits>
 #include <cmath>
 #include <cstring>
+#include <tuple>
 
 #include "Readers.hpp"
 #include "Session.hpp"
@@ -132,7 +133,12 @@ const std::vector<const IFormatReader*>& allReaders() {
     static const Gdr2Reader gdr2;
     static const XdBotReader xd;
     static const std::vector<const IFormatReader*> v{&gdr2, &xd, &gdrJsonReader(), &slc3Reader(), &cmlReader(), &amlReader()};
-    return v;
+    static const std::vector<const IFormatReader*> all = [] {
+        auto a = v;
+        for (const auto* r : convertReaders()) a.push_back(r);  // the converter formats come last
+        return a;
+    }();
+    return all;
 }
 
 const IFormatReader* detectReader(const uint8_t* d, size_t n, const std::string& ext) {
@@ -341,11 +347,19 @@ std::vector<Warning> exportWarnings(const GdfwrFile& f, bool levelMismatch) {
     return w;
 }
 
-std::string exportCheck(const GdfwrFile& f, const std::vector<uint8_t>& written) {
-    const IFormatReader* r = detectReader(written.data(), written.size(), ".gdr2");
+std::string exportCheck(const GdfwrFile& f, const std::vector<uint8_t>& written, const std::string& extension, int offset) {
+    const IFormatReader* r = detectReader(written.data(), written.size(), extension);
     if (!r) return std::string(code::ExportCheckFailed);
     auto p = r->parse(written.data(), written.size());
-    if (!p.ok || p.macro.inputs.size() != finalRunEvents(f.macro).size()) return std::string(code::ExportCheckFailed);
+    if (!p.ok) return std::string(code::ExportCheckFailed);
+    // every input must come back with the same frame, player and direction (GDR2 groups them by player, so compare sorted)
+    std::vector<std::tuple<uint64_t, bool, bool>> want, got;
+    for (const auto& e : finalRunEvents(f.macro))
+        want.emplace_back(uint64_t(std::max<int64_t>(0, int64_t(e.editedTick) - offset)), (e.player & 1) != 0, e.type == EventType::Press);
+    for (const auto& i : p.macro.inputs) got.emplace_back(i.frame, i.player2, i.down);
+    std::sort(want.begin(), want.end());
+    std::sort(got.begin(), got.end());
+    if (want != got) return std::string(code::ExportCheckFailed);
     return {};
 }
 

@@ -1492,6 +1492,30 @@ TEST(which_recordings_count_steps) {
     CHECK(ticksCountSteps(true, "0.4.0"));                              // an import: the other bot's frames are steps
 }
 
+TEST(converter_formats_round_trip_and_refuse_x_positions) {
+    auto I = [](uint64_t f, bool down, bool p2 = false) { return SourceInput{f, kJump, p2, down}; };
+    auto r = importMacro(src(240, {I(10, true), I(300, false), I(1000, true), I(1001, false), I(50, true, true), I(80, false, true)}), impOpt());
+    CHECK(r.ok);
+    for (const auto& x : exportFormats()) {
+        const auto bytes = exportMacro(r.file, x.id, 0);
+        CHECK(exportCheck(r.file, bytes, x.extension).empty());
+        const IFormatReader* rd = detectReader(bytes.data(), bytes.size(), x.extension);
+        CHECK(rd != nullptr);
+        if (!rd) continue;
+        const auto p = rd->parse(bytes.data(), bytes.size());
+        CHECK(p.ok);
+        CHECK(importMacro(p.macro, impOpt()).ok);
+        for (size_t cut = 0; cut < bytes.size(); cut += 3) rd->parse(bytes.data(), cut);  // damaged input never crashes
+    }
+    for (const char* text : {"fps: 240\npro_plus\n1 1134000000\n", "240\n12.5 1 0\n", "{\"fps\":240,\"inputsP1\":[]}"}) {
+        const std::string t = text;
+        const auto* d = reinterpret_cast<const uint8_t*>(t.data());
+        const IFormatReader* rd = detectReader(d, t.size(), ".txt");
+        CHECK(rd != nullptr);
+        if (rd) CHECK(!rd->parse(d, t.size()).ok);
+    }
+}
+
 int main() {
     for (auto& [name, fn] : tests()) {
         int before = g_fail;

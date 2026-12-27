@@ -72,11 +72,20 @@ struct ImportResult {
 ImportResult importMacro(const SourceMacro& src, const ImportOptions& opt);
 
 // ---- export (8.7) ----
+enum class ExportFormat { Gdr2, ReplayBot, ZBot, XBot, KdBot, YBot, Rush, MegaHack, TasBot, Echo, Universal, PlainText };
+struct ExportInfo {
+    ExportFormat id;
+    const char* name;
+    const char* extension;
+};
+const std::vector<ExportInfo>& exportFormats();
+// The final run as a macro of that format, at 240 FPS. frame = tick - frameOffset.
+std::vector<uint8_t> exportMacro(const GdfwrFile& f, ExportFormat format, int frameOffset);
 std::vector<uint8_t> exportGdr2(const GdfwrFile& f, int frameOffset);
 std::vector<std::string> exportLossList(const GdfwrFile& f);       // 8.7.3, shown BEFORE writing
 std::vector<Warning> exportWarnings(const GdfwrFile& f, bool levelMismatch);  // 8.7.1 / 8.7.4
 // Re-read with the matching reader and compare the event count (8.7.1). Empty = ok, otherwise EXPORT_CHECK_FAILED.
-std::string exportCheck(const GdfwrFile& f, const std::vector<uint8_t>& written);
+std::string exportCheck(const GdfwrFile& f, const std::vector<uint8_t>& written, const std::string& extension = ".gdr2", int frameOffset = 0);
 
 inline constexpr int kGdr2WriterVersion = 2;  // [VERIFY] value written into the GDR header; readers accept any value
 

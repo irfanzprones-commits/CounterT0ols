@@ -160,27 +160,68 @@ void importFrom(std::filesystem::path const& p) {
     o.nowUtc = std::time(nullptr);
     tryImport(parsed.macro, o, p);
 }
-void doExport() {
+void exportAs(gdfwr::ExportInfo const& fmt) {
     if (!S().file) return;
     bool mismatch = false;
     if (auto* pl = PlayLayer::get())
         mismatch = gdfwr::compareLevel(S().file->level, true, pl->m_level->m_levelID.value(), G::levelHash(pl->m_level)) == gdfwr::LevelMatch::Mismatch;
-    std::string t = "GDR2 stores the final run only. Not written:\n";
+    std::string t = std::string(fmt.name) + " stores the final run only. Not written:\n";
     for (auto const& s : gdfwr::exportLossList(*S().file)) t += "- " + s + "\n";
+    if (fmt.id != gdfwr::ExportFormat::Gdr2) t += "- Level ID, level name and RNG seed\n";
     for (auto const& w : gdfwr::exportWarnings(*S().file, mismatch)) t += "! " + w.code + ": " + w.detail + "\n";
-    createQuickPopup("Export to GDR2", t, "Cancel", "Export", [](FLAlertLayer*, bool yes) {
+    createQuickPopup("Export", t, "Cancel", "Export", [fmt](FLAlertLayer*, bool yes) {
         if (!yes) return;
-        std::string base = gdfwr::defaultFileName(S().file->level.name, localNow(), false, ".gdr2");
-        pickFile(file::PickMode::SaveFile, "GDR2 macro", {".gdr2"}, G::recordingsDir() / base, [](std::filesystem::path p) {
-            if (p.extension().empty()) p += ".gdr2";
-            auto bytes = gdfwr::exportGdr2(*S().file, 0);  // frame offset: per format, from test I-5 (D9); 0 until measured
+        std::string base = gdfwr::defaultFileName(S().file->level.name, localNow(), false, fmt.extension);
+        pickFile(file::PickMode::SaveFile, std::string(fmt.name) + " macro", {fmt.extension}, G::recordingsDir() / base, [fmt](std::filesystem::path p) {
+            if (p.extension().empty()) p += fmt.extension;
+            auto bytes = gdfwr::exportMacro(*S().file, fmt.id, 0);  // frame offset: per format, from test I-5 (D9); 0 until measured
             std::string err;
             if (!gdfwr::writeAtomicBytes(p, bytes, true, &err)) return G::alertBox("Export failed", err);
-            auto chk = gdfwr::exportCheck(*S().file, bytes);
+            auto chk = gdfwr::exportCheck(*S().file, bytes, fmt.extension);
             if (!chk.empty()) return G::alertBox("Export check failed", "EXPORT_CHECK_FAILED: the written file does not read back correctly.");
             G::notify("Exported: " + p.filename().string());
         });
     });
+}
+
+// One button per format (gdfwr::exportFormats), two columns.
+class ExportPopup : public Popup {
+public:
+    static ExportPopup* create() {
+        auto r = new ExportPopup();
+        if (r->init()) { r->autorelease(); return r; }
+        delete r;
+        return nullptr;
+    }
+
+protected:
+    bool init() {
+        auto win = CCDirector::get()->getWinSize();
+        float w = win.width, h = win.height;
+        auto bg = skin::panelBg();
+        if (!Popup::init(w, h, bg.file)) return false;
+        skin::finishBg(m_bgSprite, bg);
+        this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
+        m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});
+        this->setTitle("Export as");
+        auto const& formats = gdfwr::exportFormats();
+        for (size_t i = 0; i < formats.size(); i++) {
+            auto b = CCMenuItemSpriteExtra::create(skin::textButton(formats[i].name), this, menu_selector(ExportPopup::onPick));
+            b->setTag(int(i));
+            m_buttonMenu->addChildAtPosition(b, Anchor::BottomLeft, {w * (i % 2 ? 0.66f : 0.34f), h * (0.76f - 0.12f * float(i / 2))});
+        }
+        return true;
+    }
+    void onPick(CCObject* sender) {
+        const auto i = size_t(static_cast<CCNode*>(sender)->getTag());
+        this->onClose(nullptr);   // destroys nothing we still need: the format list is static
+        if (i < gdfwr::exportFormats().size()) exportAs(gdfwr::exportFormats()[i]);
+    }
+};
+
+void doExport() {
+    if (!S().file) return;
+    ExportPopup::create()->show();
 }
 
 // ---- analyze flow ------------------------------------------------------------------------------------------------------------
@@ -780,7 +821,7 @@ protected:
             case tSave: doSave(false); break;
             case tSaveAs: doSave(true); break;
             case tLoad: pickFile(file::PickMode::OpenFile, "GDFWR recording", {".gdfwr"}, G::recordingsDir(), [](std::filesystem::path p) { ensureSaved([p] { loadFrom(p); }); }); break;
-            case tImport: pickFile(file::PickMode::OpenFile, "Macro files", {".gdr2", ".gdr", ".json", ".slc", ".cml", ".xd"}, {}, [](std::filesystem::path p) { ensureSaved([p] { importFrom(p); }); }); break;
+            case tImport: pickFile(file::PickMode::OpenFile, "Macro files", {".gdr2", ".gdr", ".json", ".slc", ".cml", ".xd", ".replay", ".zbf", ".zbot", ".xbot", ".kd", ".dat", ".rsh", ".echo", ".ddhor", ".txt"}, {}, [](std::filesystem::path p) { ensureSaved([p] { importFrom(p); }); }); break;
             case tExport: doExport(); break;
         }
         this->refresh();

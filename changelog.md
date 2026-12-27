@@ -1,5 +1,6 @@
 # Unreleased - macro import
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **Converter.** Import and Export now also handle frame macros of ReplayBot, zBot, xBot, KD-BOT, yBot, Rush, Mega Hack, TASbot, Echo, Universal and plain text (ported from matcool's gd-macro-converter, MIT). Export asks for the format. x-position macros are refused. Tested only on files this code writes itself, not on files from the real bots.
 - **GDR2 fixed.** Real .gdr2 files were refused and exported ones used a wrong layout. Export again anything exported before.
 - **New imports.** .gdr.json, Silicate 3 .slc, xdBot .cml version 7. .aml is recognised and refused.
 - **Player 2 only.** On a 1-player level, Import asks before using player 1.
