@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.6-alpha.1",
+	"version": "v0.5.7-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -74,7 +74,13 @@
 			"resources/btn_frame_off.png"
 		],
 		"files": [
-			"resources/classic.wav"
+			"resources/classic.wav",
+			"resources/heading.fnt",
+			"resources/heading.png",
+			"resources/heading-hd.fnt",
+			"resources/heading-hd.png",
+			"resources/heading-uhd.fnt",
+			"resources/heading-uhd.png"
 		]
 	},
 	"tags": [
@@ -425,8 +431,8 @@
 		},
 		"ring-timewarp-detail": {
 			"type": "bool",
-			"name": "Time warp: show ms and ticks under the ring",
-			"description": "A window that a time warp touches is shown on its ring in REAL time (frames of 1/240 s, with a decimal point). On: a second line under that ring gives the milliseconds and the physics ticks. Rings without a time warp are not affected. Off by default.",
+			"name": "Time warp: show ms and Hz on the HUD",
+			"description": "When the ring of a time-warped window appears, its real time is written under the counters (for example 14.58ms and 69Hz) and fades out in 1 second.",
 			"default": false
 		},
 		"ring-style": {

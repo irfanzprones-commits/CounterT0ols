@@ -1,4 +1,5 @@
 #include "PitchPopup.hpp"
+#include "Font.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -77,25 +78,25 @@ bool PitchPopup::init() {
     skin::finishBg(m_bgSprite, bg);
     this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
     m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside the screen)
-    this->setTitle("Ring pitch");
-    auto note = CCLabelBMFont::create("Pitch of the ring sound in percent of normal: lower = deeper and longer, higher = sharper and shorter.", "chatFont.fnt");
-    note->setScale(0.5f);
+    this->setTitle("Ring pitch", font::file(), 0.7f * font::gold());
+    auto note = CCLabelBMFont::create("Pitch of the ring sound in percent of normal: lower = deeper and longer, higher = sharper and shorter.", font::file());
+    note->setScale(0.5f * font::chat());
     m_mainLayer->addChildAtPosition(note, Anchor::BottomLeft, {w * 0.5f, h * 0.885f}, false);
-    m_status = CCLabelBMFont::create("", "chatFont.fnt");
-    m_status->setScale(0.5f);
+    m_status = CCLabelBMFont::create("", font::file());
+    m_status->setScale(0.5f * font::chat());
     m_mainLayer->addChildAtPosition(m_status, Anchor::BottomLeft, {w * 0.5f, h * 0.850f}, false);
 
     float rowH = h * 0.072f;
     for (int i = 0; i < gdfwr::kReplayBucketCount; i++) {   // HUD order: 25+ on top ... 1 at the bottom
         auto b = gdfwr::ReplayBucket(i);
         float y = h * 0.78f - rowH * float(i);
-        auto name = CCLabelBMFont::create(gdfwr::replayBucketLabel(b), "bigFont.fnt");
-        name->setScale(0.5f);
+        auto name = CCLabelBMFont::create(gdfwr::replayBucketLabel(b), font::file());
+        name->setScale(0.5f * font::big());
         name->setAnchorPoint({1.f, 0.5f});    // right-aligned: the labels all end at the same x
         name->setColor(rgb(gdfwr::replayBucketColor(b)));
         m_mainLayer->addChildAtPosition(name, Anchor::BottomLeft, {w * 0.20f, y}, false);
-        m_value[size_t(i)] = CCLabelBMFont::create("", "bigFont.fnt");
-        m_value[size_t(i)]->setScale(0.5f);
+        m_value[size_t(i)] = CCLabelBMFont::create("", font::file());
+        m_value[size_t(i)]->setScale(0.5f * font::big());
         m_mainLayer->addChildAtPosition(m_value[size_t(i)], Anchor::BottomLeft, {w * 0.33f, y}, false);
         auto put = [&](CCNode* spr, int what, float fx) {
             auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(PitchPopup::onBtn));

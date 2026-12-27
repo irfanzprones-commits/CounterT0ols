@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "ui/Font.hpp"
 #include "game/Bridge.hpp"
 #include "game/Jobs.hpp"
 #include "game/Overlay.hpp"
@@ -257,8 +258,8 @@ class $modify(GdfwrPause, PauseLayer) {
         if (gdfwr::ui::skin::available("btn_frame")) {
             sprite = gdfwr::ui::skin::iconButton("frame", gdfwr::ui::skin::Look::Normal, 36.f);
         } else {
-            auto label = CCLabelBMFont::create("FW", "bigFont.fnt");
-            label->setScale(.8f);
+            auto label = CCLabelBMFont::create("FW", gdfwr::ui::font::file());
+            label->setScale(.8f * gdfwr::ui::font::big());
             sprite = CircleButtonSprite::create(label, CircleBaseColor::Green, CircleBaseSize::Medium);
         }
         auto btn = CCMenuItemSpriteExtra::create(sprite, this, menu_selector(GdfwrPause::onGdfwr));

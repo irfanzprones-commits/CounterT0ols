@@ -1,4 +1,5 @@
 #include "Overlay.hpp"
+#include "ui/Font.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -53,11 +54,12 @@ void drawMarks(CCDrawNode* d, gdfwr::TrailModel const& m, float r, Map map) {
 }
 
 CCLabelBMFont* text(std::string const& s, float scale, ccColor3B color, float maxWidth) {
-    auto l = CCLabelBMFont::create(s.c_str(), "chatFont.fnt");
+    auto l = CCLabelBMFont::create(s.c_str(), ui::font::file());
+    scale *= ui::font::chat();
     l->setAnchorPoint(CCPoint(0.f, 1.f));
     l->setScale(scale);
     l->setColor(color);
-    if (l->getContentSize().width * scale > maxWidth) l->limitLabelWidth(maxWidth, scale, 0.15f);
+    if (l->getContentSize().width * scale > maxWidth) l->limitLabelWidth(maxWidth, scale, 0.15f * ui::font::chat());
     return l;
 }
 
@@ -141,7 +143,7 @@ void overlayShow(PlayLayer* pl, gdfwr::TrailModel const& m) {
         // a Close button at the top right (it is also gone when the pause screen opens or the level is left)
         auto menu = CCMenu::create();
         menu->setPosition(CCPoint(0.f, 0.f));
-        auto close = CCMenuItemSpriteExtra::create(ButtonSprite::create("Close"), closeTarget(), menu_selector(CloseTarget::onClose));
+        auto close = CCMenuItemSpriteExtra::create(ButtonSprite::create("Close", ui::font::file(), "GJ_button_01.png", ui::font::big()), closeTarget(), menu_selector(CloseTarget::onClose));
         close->setPosition(CCPoint(win.width - margin - 28.f, bottom + 14.f));
         menu->addChild(close);
         panel->addChild(menu, 5);

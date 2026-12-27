@@ -8,7 +8,7 @@
 
 #include "core/FwView.hpp"   // explainLines
 #include "core/Trace.hpp"
-#include "PitchPopup.hpp"
+#include "Font.hpp"
 #include "Skin.hpp"
 #include "core/FileIO.hpp"  // compareLevel
 #include "game/Bridge.hpp"  // tickOf, levelHash
@@ -19,11 +19,18 @@ using namespace geode::prelude;
 
 namespace gdfwr::ui {
 namespace {
-// v0.5.5: the text of the HUD at the left (fractions of the window): the counters, then the difficulty label over the precision number at the bottom.
-constexpr float kHudLeft = 0.012f, kHudScale = 0.45f, kDifficultyY = 0.087f, kPrecisionY = 0.034f;
+// v0.5.7: the text of the HUD at the left, measured from the owner's 1344x756 screenshot. ALL of these are fractions of the window HEIGHT (x too), so
+// the block keeps its shape on any screen. Rows from the top: the counters, then ms and Hz of a time-warped window; at the bottom the difficulty
+// label over the precision number. The scale is that of the heading font.
+constexpr float kHudScale = 0.775f, kHudLeft = 0.0156f, kRowTop = 0.9716f, kRowPitch = 0.06845f, kDifficultyY = 0.119f, kPrecisionY = 0.0496f;
+constexpr float kWarpFade = 1.0f;   // seconds in which the ms / Hz text fades out
+CCPoint hudRow(int row) {
+    const float h = CCDirector::get()->getWinSize().height;
+    return CCPoint(h * kHudLeft, h * (kRowTop - kRowPitch * float(row)));
+}
 ccColor3B rgb(uint32_t c) { return ccColor3B{uint8_t(c >> 16), uint8_t(c >> 8), uint8_t(c)}; }
-CCLabelBMFont* label(char const* txt, char const* font, float scale, CCPoint anchor) {
-    auto l = CCLabelBMFont::create(txt, font);
+CCLabelBMFont* label(char const* txt, float scale, CCPoint anchor) {
+    auto l = CCLabelBMFont::create(txt, font::file());
     l->setScale(scale);
     l->setAnchorPoint(anchor);
     return l;
@@ -35,10 +42,10 @@ size_t charsThatFit(float width, float scale) {
     static float perChar = 0.f;   // units per character at scale 1
     if (perChar <= 0.f) {
         constexpr char sample[] = "The silent replay died at tick 4318 (player x 1234.56, y 98.76) | click 12 press 14 (5/8) RELEASE 3";
-        if (auto probe = CCLabelBMFont::create(sample, "chatFont.fnt")) perChar = probe->getContentSize().width / float(sizeof sample - 1);
+        if (auto probe = CCLabelBMFont::create(sample, font::file())) perChar = probe->getContentSize().width / float(sizeof sample - 1);
         if (!(perChar > 1.f)) perChar = 5.5f;   // also the fallback when the font cannot be measured
     }
-    return size_t(std::clamp(width / (perChar * scale * 1.08f), 20.f, 400.f));   // 8 % spare: a row of wide letters must not touch the edge
+    return size_t(std::clamp(width / (perChar * scale * font::chat() * 1.08f), 20.f, 400.f));   // 8 % spare: a row of wide letters must not touch the edge
 }
 
 // v0.3.6: a list of text rows that scrolls, with its bottom-left corner at `corner` of `parent`.
@@ -54,9 +61,10 @@ ScrollLayer* addRowList(CCNode* parent, std::vector<std::string> const& rows, CC
     float total = std::max(size.height, rowH * float(rows.size()) + 6.f);
     scroll->m_contentLayer->setContentSize({size.width, total});
     for (size_t i = 0; i < rows.size(); i++) {
-        auto l = label(rows[i].c_str(), "chatFont.fnt", scale, {0.f, 0.5f});
+        const float s = scale * font::chat();
+        auto l = label(rows[i].c_str(), s, {0.f, 0.5f});
         float maxW = size.width - 2.f * pad;
-        if (l->getContentSize().width * scale > maxW) l->limitLabelWidth(maxW, scale, 0.25f);   // a row is never wider than the list, whatever the wrap did
+        if (l->getContentSize().width * s > maxW) l->limitLabelWidth(maxW, s, 0.25f * font::chat());   // a row is never wider than the list, whatever the wrap did
         l->setPosition({pad, total - rowH * (float(i) + 0.5f)});
         scroll->m_contentLayer->addChild(l);
     }
@@ -72,6 +80,9 @@ std::string joinRows(std::string const& title, std::vector<std::string> const& r
 }
 
 constexpr float kRingDiameter = 40.f;   // v0.3.6: the replay ring (the outer edge of its dark outline) in level units; the old thin circle was 30
+// v0.5.7: the window number stands LEFT of the ring, its black outline about 5 px (at 756 px screen height) from the ring's. The font's box has a
+// little empty room right of the outline, which the first number takes back; the second lifts the digits (they sit low in the box) onto the middle.
+constexpr float kRingNumberScale = kHudScale, kRingNumberX = -(kRingDiameter * 0.5f - 0.2f), kRingNumberY = 2.f * kRingNumberScale;
 }  // namespace
 
 // ---- recording HUD ---------------------------------------------------------------------------------------------
@@ -99,7 +110,7 @@ bool RecHud::init() {
         m_dot->setVisible(false);
         this->addChild(m_dot, 1);
     }
-    m_label = label("", "bigFont.fnt", 0.32f, m_pill ? CCPoint(0.f, 0.5f) : CCPoint(0.f, 1.f));
+    m_label = label("", 0.32f * font::big(), m_pill ? CCPoint(0.f, 0.5f) : CCPoint(0.f, 1.f));
     if (m_pill) m_label->setPosition({win.width * 0.008f + win.height * 0.062f, win.height * 0.992f - win.height * 0.0325f});
     else m_label->setPosition({win.width * 0.012f, win.height * 0.985f});
     m_label->setOpacity(190);
@@ -189,7 +200,7 @@ bool DifficultyHud::init(PlayLayer* pl) {
         m_levelId = pl->m_level->m_levelID.value();
         m_levelHash = game::levelHash(pl->m_level);
     }
-    m_label = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
+    m_label = label("", kHudScale, {0.f, 0.5f});
     m_label->setVisible(false);
     this->addChild(m_label);
     this->scheduleUpdate();
@@ -244,7 +255,7 @@ void DifficultyHud::update(float dt) {
     const std::string text = gdfwr::difficultyText(dead ? 0.0 : m_curve.percent(tick, st.levelDone));
     if (text != m_text) { m_text = text; m_label->setString(m_text.c_str()); }
     auto win = CCDirector::get()->getWinSize();
-    const float x = win.width * kHudLeft + float(mod->getSettingValue<double>("difficulty-offset-x"));
+    const float x = win.height * kHudLeft + float(mod->getSettingValue<double>("difficulty-offset-x"));
     const float y = win.height * kDifficultyY + float(mod->getSettingValue<double>("difficulty-offset-y"));
     m_label->setPosition({x, y});
     m_label->setScale(kHudScale * std::max(0.1f, float(mod->getSettingValue<double>("difficulty-scale"))));
@@ -263,25 +274,24 @@ bool ReplayHud::init(int levelTicks) {
     m_levelTicks = levelTicks;
     auto win = CCDirector::get()->getWinSize();
     for (int i = 0; i < gdfwr::kReplayBucketCount; i++) {  // 25+ on top ... 1 at the bottom (9.4, v2: nine buckets)
-        auto l = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});   // v0.5.5: the text alone, "25+: 0" in the colour of the bucket
+        auto l = label("", kHudScale, {0.f, 0.5f});   // v0.5.5: the text alone, "25+: 0" in the colour of the bucket
         l->setColor(rgb(gdfwr::replayBucketColor(gdfwr::ReplayBucket(i))));
         this->addChild(l, 2);
         m_lines[size_t(i)] = l;
     }
-    m_belowOneLine = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
+    m_belowOneLine = label("", kHudScale, {0.f, 0.5f});
     m_belowOneLine->setColor(rgb(gdfwr::kBelowOneColor));
     this->addChild(m_belowOneLine, 2);
-    m_precision = label("", "bigFont.fnt", kHudScale, {0.f, 0.5f});
-    m_precision->setPosition({win.width * kHudLeft, win.height * kPrecisionY});
+    for (auto* line : {&m_msLine, &m_hzLine}) {   // v0.5.7: real time of a time-warped window, under the counters
+        *line = label("", kHudScale, {0.f, 0.5f});
+        (*line)->setVisible(false);
+        this->addChild(*line, 2);
+    }
+    m_precision = label("", kHudScale, {0.f, 0.5f});
+    m_precision->setPosition({win.height * kHudLeft, win.height * kPrecisionY});
     m_precision->setColor({255, 255, 255});
     this->addChild(m_precision);
-    // v0.3.1: the blue ring above the "25+" line opens the pitch popup. The menu only catches touches on the icon.
-    auto menu = CCMenu::create();
-    menu->setPosition({0.f, 0.f});
-    auto pitch = CCMenuItemSpriteExtra::create(makeRingIcon(win.height * 0.075f), this, menu_selector(ReplayHud::onPitch));   // v0.4.4: the speaker button (btn_pitch)
-    pitch->setPosition({win.width * 0.035f, win.height * 0.915f});
-    menu->addChild(pitch);
-    this->addChild(menu, 20);
+    // v0.5.7: no speaker button here any more (the top row is the "25+" counter); "Ring pitch" is in the mod's panel.
     this->refreshText();
     this->scheduleUpdate();
     return true;
@@ -302,9 +312,28 @@ void ReplayHud::refreshBelowOne() {
     std::snprintf(b, sizeof b, "<1: %d", m_belowOne);
     m_belowOneLine->setString(b);
     m_belowOneLine->setVisible(m_belowOne > 0);
-    // the row after "1": it is last, so showing or hiding it moves no other row
-    auto win = CCDirector::get()->getWinSize();
-    m_belowOneLine->setPosition({win.width * kHudLeft, win.height * (0.84f - 0.055f * float(gdfwr::kReplayBucketCount))});
+    // the row after "1"; the ms / Hz text moves down one row while it is there
+    m_belowOneLine->setPosition(hudRow(gdfwr::kReplayBucketCount));
+    this->layoutWarp();
+}
+void ReplayHud::layoutWarp() {
+    const int row = gdfwr::kReplayBucketCount + (m_belowOne > 0 ? 1 : 0);
+    m_msLine->setPosition(hudRow(row));
+    m_hzLine->setPosition(hudRow(row + 1));
+}
+// Full strength at once, then a fade over kWarpFade seconds; a new time-warped window starts it again.
+void ReplayHud::showWarp(double frames) {
+    const auto [ms, hz] = gdfwr::timeWarpText(frames);
+    m_msLine->setString(ms.c_str());
+    m_hzLine->setString(hz.c_str());
+    m_warpAge = 0.f;
+    this->paintWarp(1.f);
+}
+void ReplayHud::paintWarp(float opacity) {
+    for (auto* line : {m_msLine, m_hzLine}) {
+        line->setOpacity(uint8_t(std::clamp(opacity, 0.f, 1.f) * 255.f));
+        line->setVisible(opacity > 0.f);
+    }
 }
 void ReplayHud::refreshPrecision() {
     m_precisionDirty = false;
@@ -312,11 +341,9 @@ void ReplayHud::refreshPrecision() {
     // v0.5.5: the number alone. It is "Raw Precision (24h) in sigma/s"; PROVISIONAL model (Appendix A item 5), not confirmed yet.
     m_precision->setString(gdfwr::formatPrecision(m_meter.value(m_levelTicks)).c_str());
 }
-void ReplayHud::onPitch(CCObject*) { openPitchPopup(); }
-// One line every 5.5 % of the height, from the top down.
+// From the top down, one row each.
 void ReplayHud::layoutLine(int i) {
-    auto win = CCDirector::get()->getWinSize();
-    m_lines[size_t(i)]->setPosition({win.width * kHudLeft, win.height * (0.84f - 0.055f * float(i))});
+    m_lines[size_t(i)]->setPosition(hudRow(i));
 }
 
 void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint where) {
@@ -348,18 +375,11 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     r.node = CCNode::create();
     this->placeRing(r);
     this->makeRingGraphic(r);
-    r.text = label(txt.c_str(), "bigFont.fnt", 0.36f, {0.5f, 0.5f});
-    r.text->limitLabelWidth(kRingDiameter * 0.50f, 0.36f, 0.12f);   // the number sits in the hole of the ring: a long one ("13+", "100") is made smaller to fit
-    r.text->setColor(rgb(r.colour));
+    r.text = label(txt.c_str(), kRingNumberScale, {1.f, 0.5f});
+    r.text->setPosition({kRingNumberX, kRingNumberY});
+    r.text->setColor(rgb(r.colour));   // the same colour as the ring
     r.node->addChild(r.text, 1);
-    if (ring.frames > 0 && mod->getSettingValue<bool>("ring-timewarp-detail")) {
-        char d[48];
-        std::snprintf(d, sizeof d, "%.1f ms  %d t", ring.frames * 1000.0 / 240.0, ring.ticks);
-        r.detail = label(d, "bigFont.fnt", 0.2f, {0.5f, 0.5f});
-        r.detail->setPosition({0.f, -kRingDiameter * 0.68f});
-        r.detail->setColor(rgb(r.colour));
-        r.node->addChild(r.detail, 1);
-    }
+    if (ring.frames > 0 && mod->getSettingValue<bool>("ring-timewarp-detail")) this->showWarp(ring.frames);
     this->addChild(r.node.data(), 10);
     this->paintRing(r, 1.f);
     m_rings.push_back(std::move(r));
@@ -409,12 +429,13 @@ void ReplayHud::paintRing(Ring& r, float opacity) {
         r.node->addChild(r.draw, 0);
     }
     r.text->setOpacity(uint8_t(a * 255.f));
-    if (r.detail) r.detail->setOpacity(uint8_t(a * 255.f));
     r.shown = a;
 }
 void ReplayHud::clear() {
     for (auto& r : m_rings) if (r.node) r.node->removeFromParent();
     m_rings.clear();
+    m_warpAge = -1.f;
+    this->paintWarp(0.f);
 }
 // v0.4.8: the display goes back to the start of a playback: no ring, every counter at 0, no precision.
 void ReplayHud::resetAll() {
@@ -437,6 +458,12 @@ void ReplayHud::update(float dt) {
     if (m_clock >= 0.0 && clock + 0.001 < m_clock) this->resetAll();
     m_clock = clock;
     if (m_precisionDirty) this->refreshPrecision();
+    if (m_warpAge >= 0.f) {
+        m_warpAge += dt;
+        const float a = gdfwr::ringOpacity(m_warpAge, 0.f, kWarpFade);
+        this->paintWarp(a);
+        if (a <= 0.f) m_warpAge = -1.f;
+    }
     for (auto& r : m_rings) {
         r.age += dt;
         if (r.follow) this->placeRing(r);
@@ -466,7 +493,7 @@ bool ProgressPopup::init(std::string const& title, Hooks h) {
     this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
     m_closeBtn->setPosition({skin::kPadL + 14.f, hgt - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside)
     m_h = std::move(h);
-    this->setTitle(title);
+    this->setTitle(title, font::file(), 0.7f * font::gold());
     m_barW = w * 0.8f;
     m_barH = hgt * 0.075f;
     auto track = skin::nineSlice("hud_progress_track", skin::kProgress, {m_barW, m_barH});
@@ -483,7 +510,7 @@ bool ProgressPopup::init(std::string const& title, Hooks h) {
         m_bar = CCLayerColor::create({120, 220, 140, 255}, 1.f, m_barH);
         m_mainLayer->addChildAtPosition(m_bar, Anchor::BottomLeft, {w * 0.1f, hgt * 0.62f}, false);
     }
-    m_info = label("", "chatFont.fnt", 0.6f, {0.f, 1.f});
+    m_info = label("", 0.6f * font::chat(), {0.f, 1.f});
     m_mainLayer->addChildAtPosition(m_info, Anchor::BottomLeft, {w * 0.1f, hgt * 0.55f}, false);
     auto btn = CCMenuItemSpriteExtra::create(skin::textButton("Cancel"), this, menu_selector(ProgressPopup::onClose));
     if (m_h.savePoint) {   // v0.4.8: Save point stops like Cancel but KEEPS what is measured and shows it; Analyze then continues from there
@@ -611,7 +638,7 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
     this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
     m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside)
     std::string title = f.analysis && f.analysis->incomplete ? "Analysis result (INCOMPLETE)" : "Analysis result";
-    this->setTitle(title);
+    this->setTitle(title, font::file(), 0.7f * font::gold());
     auto const& a = *f.analysis;
     std::vector<std::string> rows;
     // v0.3.6: the rows are wrapped to what fits into the list (measured), not to a fixed number of characters
@@ -784,7 +811,7 @@ bool ChoicePopup::init(std::string const& title, std::vector<std::string> const&
     this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
     m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside)
     m_answer = std::move(answer);
-    this->setTitle(title);
+    this->setTitle(title, font::file(), 0.7f * font::gold());
     // every row is wrapped to what fits into the list (measured), so that nothing runs off the screen; the list scrolls, the buttons stay at the bottom
     const size_t cap = charsThatFit(w * 0.94f - 8.f, 0.5f);
     std::vector<std::string> lines;

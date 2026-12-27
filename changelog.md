@@ -1,3 +1,10 @@
+# 0.5.7-alpha.1 - new font, HUD layout and ring
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **Font.** The mod's labels use the heading (Pusab) font in `resources/`. The game's own yes/no dialogs and notifications keep the game's fonts.
+- **Replay HUD.** Counter position, size and colours follow the reference screenshot. The speaker button is gone from the HUD ("Ring pitch" is in the panel).
+- **Time warp.** ms and Hz appear under the counters and fade out in 1 s (they replace the small "ms  t" line under the ring).
+- **Ring.** New ring picture (`ring-tint.png`). The window number stands left of the ring, in the ring's colour.
+
 # 0.5.6-alpha.1 - checkpoint, counter and dead-click fixes; macro import
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **Automatic checkpoints.** One failed or unusable run no longer switches them off: the run that makes them is tried up to 3 times, an unusable check run twice, and after 4 failures in a row later parts of the level are still tried. The result says what blocks them.

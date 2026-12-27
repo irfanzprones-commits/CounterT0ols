@@ -1,4 +1,5 @@
 #include "RecordingsPopup.hpp"
+#include "Font.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -94,10 +95,10 @@ protected:
         m_load = std::move(load);
         this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
         m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});
-        this->setTitle("Recordings");
-        auto label = [&](char const* font, float scale, float fx, float fy, float anchorX) {
-            auto l = CCLabelBMFont::create("", font);
-            l->setScale(scale);
+        this->setTitle("Recordings", font::file(), 0.7f * font::gold());
+        auto label = [&](char const* fontName, float scale, float fx, float fy, float anchorX) {
+            auto l = CCLabelBMFont::create("", font::file());
+            l->setScale(scale * font::fit(fontName));
             l->setAnchorPoint({anchorX, 0.5f});
             m_mainLayer->addChildAtPosition(l, Anchor::BottomLeft, {w * fx, h * fy}, false);
             return l;
@@ -177,9 +178,9 @@ protected:
                 if (g.letter != row.letter) continue;
                 auto const& f = g.items[size_t(row.item)];
                 r.name->setString(f.name.c_str());
-                r.name->limitLabelWidth(m_width * 0.41f, 0.6f, 0.2f);
+                r.name->limitLabelWidth(m_width * 0.41f, 0.6f * font::chat(), 0.2f * font::chat());
                 r.date->setString(dateText(f.createdUtc).c_str());
-                r.date->limitLabelWidth(m_width * 0.18f, 0.55f, 0.2f);
+                r.date->limitLabelWidth(m_width * 0.18f, 0.55f * font::chat(), 0.2f * font::chat());
                 const std::string n = !f.readable ? "?" : f.windows < 0 ? "-" : std::to_string(f.windows) + (f.stale ? " (stale)" : "");
                 r.count->setString(n.c_str());
                 r.load->setVisible(true);

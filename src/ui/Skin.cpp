@@ -1,5 +1,7 @@
 #include "Skin.hpp"
 
+#include "Font.hpp"
+
 #include <algorithm>
 #include <map>
 
@@ -81,8 +83,8 @@ CCNode* iconButton(std::string const& icon, Look look, float bodyPt) {
     CCNode* pic = nullptr;
     if (available(base)) pic = CCSprite::create(tex(base).c_str());
     if (!pic) {   // the picture cannot be loaded: the game's own round button with the name of the icon, so the button is never missing
-        auto text = CCLabelBMFont::create(icon.c_str(), "bigFont.fnt");
-        text->limitLabelWidth(24.f, 0.6f, 0.1f);
+        auto text = CCLabelBMFont::create(icon.c_str(), font::file());
+        text->limitLabelWidth(24.f, 0.6f * font::big(), 0.1f * font::big());
         pic = CircleButtonSprite::create(text, look == Look::Off ? CircleBaseColor::Gray : CircleBaseColor::Green, CircleBaseSize::Medium);
     }
     float w = pic->getContentSize().width;
@@ -93,14 +95,14 @@ CCNode* iconButton(std::string const& icon, Look look, float bodyPt) {
 }
 
 CCNode* textButton(std::string const& text, Look look, float height) {
-    float scale = height * 0.0185f;
-    auto label = CCLabelBMFont::create(text.c_str(), "bigFont.fnt");
+    float scale = height * 0.0185f * font::big();
+    auto label = CCLabelBMFont::create(text.c_str(), font::file());
     label->setScale(scale);
     float textW = label->getContentSize().width * scale;
     float w = std::max(textW + height * 1.1f, height * 2.2f);
     char const* base = look == Look::On ? "btn_wide_on" : look == Look::Off ? "btn_wide_off" : "btn_wide";
     auto bg = nineSlice(base, kBtnWide, CCSize(w, height));
-    if (!bg) return ButtonSprite::create(text.c_str(), "bigFont.fnt", look == Look::Off ? "GJ_button_04.png" : "GJ_button_01.png", .7f);
+    if (!bg) return ButtonSprite::create(text.c_str(), font::file(), look == Look::Off ? "GJ_button_04.png" : "GJ_button_01.png", .7f);
     auto box = CCNode::create();
     box->setContentSize(CCSize(w, height));
     box->setAnchorPoint({0.5f, 0.5f});
@@ -110,14 +112,14 @@ CCNode* textButton(std::string const& text, Look look, float height) {
     label->setPosition({w * 0.5f, height * (0.5f + 5.5f / 128.f)});
     if (look == Look::On) label->setColor(ccColor3B{8, 52, 58});   // btn_wide_on is almost white: dark text
     else label->setColor(labelColour(look));
-    label->limitLabelWidth(w - height * 0.8f, scale, 0.1f);
+    label->limitLabelWidth(w - height * 0.8f, scale, 0.1f * font::big());
     box->addChild(label, 1);
     return box;
 }
 
 CCNode* chipButton(std::string const& icon, std::string const& caption, Look look, float width, float height) {
     auto chip = nineSlice(look == Look::On ? "hud_chip_active" : "hud_chip", kChip, CCSize(width, height));
-    if (!chip) return ButtonSprite::create(caption.c_str(), "bigFont.fnt", look == Look::Off ? "GJ_button_04.png" : "GJ_button_01.png", .7f);
+    if (!chip) return ButtonSprite::create(caption.c_str(), font::file(), look == Look::Off ? "GJ_button_04.png" : "GJ_button_01.png", .7f);
     auto box = CCNode::create();
     box->setContentSize(CCSize(width, height));
     box->setAnchorPoint({0.5f, 0.5f});
@@ -126,13 +128,13 @@ CCNode* chipButton(std::string const& icon, std::string const& caption, Look loo
     auto ic = iconButton(icon, look, height * 0.80f);
     ic->setPosition({height * 0.55f, height * 0.5f});
     box->addChild(ic, 1);
-    float scale = height * 0.0150f;
-    auto label = CCLabelBMFont::create(caption.c_str(), "bigFont.fnt");
+    float scale = height * 0.0150f * font::big();
+    auto label = CCLabelBMFont::create(caption.c_str(), font::file());
     label->setAnchorPoint({0.f, 0.5f});
     label->setScale(scale);
     label->setColor(labelColour(look));
     label->setPosition({height * 1.12f, height * 0.5f});
-    label->limitLabelWidth(width - height * 1.12f - height * 0.35f, scale, 0.1f);
+    label->limitLabelWidth(width - height * 1.12f - height * 0.35f, scale, 0.1f * font::big());
     box->addChild(label, 1);
     return box;
 }

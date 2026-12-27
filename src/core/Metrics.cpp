@@ -27,9 +27,17 @@ const char* replayBucketLabel(ReplayBucket b) {
     return n[int(b)];
 }
 uint32_t replayBucketColor(ReplayBucket b) {
-    // v0.5.5: the stronger colours of the owner's reference picture (they replace the paler ones of 9.6).
-    static const uint32_t c[] = {0xDB8AD5, 0x9C69CC, 0x6C87FA, 0x39A8FC, 0x57DB5A, 0xFFFFFF, 0xFFE400, 0xFC8700, 0xFC3939};
+    // v0.5.7: sampled from the owner's screenshot, 25+ first.
+    static const uint32_t c[] = {0xC696FD, 0x8784FA, 0x70BEFB, 0x89F6F4, 0x87F08C, 0xFBFD79, 0xFABB5A, 0xFD5E5B, 0xFD4E58};
     return c[int(b)];
+}
+
+std::pair<std::string, std::string> timeWarpText(double frames) {
+    if (!(frames > 0.0)) return {};
+    char ms[32], hz[32];
+    std::snprintf(ms, sizeof ms, "%.2fms", frames * 1000.0 / kTps);
+    std::snprintf(hz, sizeof hz, "%.0fHz", kTps / frames);
+    return {ms, hz};
 }
 
 uint32_t windowColor(double ticks) {

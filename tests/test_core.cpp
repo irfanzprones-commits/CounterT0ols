@@ -419,8 +419,10 @@ TEST(replay_buckets_and_precision) {
     CHECK(replayBucket(12) == ReplayBucket::W9_12); CHECK(replayBucket(13) == ReplayBucket::W13_24); CHECK(replayBucket(24) == ReplayBucket::W13_24);
     CHECK(replayBucket(25) == ReplayBucket::W25P); CHECK(replayBucket(30) == ReplayBucket::W25P);               // v2: one scheme, 1 2 3 4 5-6 7-8 9-12 13-24 25+
     CHECK_EQ(std::string(replayBucketLabel(ReplayBucket::W25P)), "25+"); CHECK_EQ(kReplayBucketCount, 9);
-    CHECK_EQ(std::string(replayBucketLabel(ReplayBucket::W1)), "1"); CHECK_EQ(replayBucketColor(ReplayBucket::W3), 0xFFE400u);
-    CHECK_EQ(replayBucketColor(ReplayBucket::W9_12), 0x6C87FAu);
+    CHECK_EQ(std::string(replayBucketLabel(ReplayBucket::W1)), "1"); CHECK_EQ(replayBucketColor(ReplayBucket::W3), 0xFABB5Au);
+    CHECK_EQ(replayBucketColor(ReplayBucket::W9_12), 0x70BEFBu);
+    CHECK_EQ(timeWarpText(3.5).first, std::string("14.58ms")); CHECK_EQ(timeWarpText(3.5).second, std::string("69Hz"));
+    CHECK(timeWarpText(0).first.empty());
     GdfwrFile f = richFile();
     auto plan = buildReplayPlan(f);
     CHECK(plan.ok); CHECK_EQ(plan.rings.size(), size_t(4));

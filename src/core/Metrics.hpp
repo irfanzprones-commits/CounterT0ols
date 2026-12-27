@@ -1,5 +1,6 @@
 // Replay buckets, rings and the precision readout (Part 9).
 #pragma once
+#include <string>
 #include <utility>
 
 #include "Model.hpp"
@@ -15,6 +16,8 @@ uint32_t replayBucketColor(ReplayBucket b);            // 0xRRGGBB from 9.6
 
 // The colour of a ring (0xRRGGBB) for a window of `ticks`: linear RGB between the colour stops, solid inside a bracket, clamped at both ends.
 uint32_t windowColor(double ticks);
+// v0.5.7: a real time in frames of 1/240 s as the two HUD lines of a time-warped window: {"14.58ms", "69Hz"}. Both empty when frames <= 0.
+std::pair<std::string, std::string> timeWarpText(double frames);
 // Under one tick: counted on the "<1" line instead of the "1" line. The tolerance keeps a warped sum such as 0.9999999999 on the "1" line.
 inline bool belowOneTick(double ticks) { return ticks < 1.0 - 1e-6; }
 inline constexpr uint32_t kBelowOneColor = 0x820000;   // {130, 0, 0}

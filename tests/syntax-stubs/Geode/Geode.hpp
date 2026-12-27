@@ -286,7 +286,7 @@ public:
 class Popup : public FLAlertLayer {
 public:
     bool init(float, float, std::string const& = "GJ_square01.png", cocos2d::CCRect = {}) { return true; }   // Geode 6: init(width, height, bg, bgRect)
-    void setTitle(std::string const&) {}
+    void setTitle(std::string const&, char const* = "goldFont.fnt", float = .7f, float = 20.f) {}
     virtual void onClose(cocos2d::CCObject*) {}
 protected:
     cocos2d::CCLayer* m_mainLayer = nullptr;

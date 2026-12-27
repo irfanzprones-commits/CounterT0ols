@@ -1,4 +1,5 @@
 #include "Panel.hpp"
+#include "Font.hpp"
 
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
@@ -203,7 +204,7 @@ protected:
         skin::finishBg(m_bgSprite, bg);
         this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
         m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});
-        this->setTitle("Export as");
+        this->setTitle("Export as", font::file(), 0.7f * font::gold());
         auto const& formats = gdfwr::exportFormats();
         for (size_t i = 0; i < formats.size(); i++) {
             auto b = CCMenuItemSpriteExtra::create(skin::textButton(formats[i].name), this, menu_selector(ExportPopup::onPick));
@@ -505,10 +506,10 @@ protected:
         skin::finishBg(m_bgSprite, bg);
         this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
         m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside the screen)
-        this->setTitle("Edit clicks");
-        auto label = [&](char const* font, float scale, float x, float y, float anchorX) {
-            auto l = CCLabelBMFont::create("", font);
-            l->setScale(scale);
+        this->setTitle("Edit clicks", font::file(), 0.7f * font::gold());
+        auto label = [&](char const* fontName, float scale, float x, float y, float anchorX) {
+            auto l = CCLabelBMFont::create("", font::file());
+            l->setScale(scale * font::fit(fontName));
             l->setAnchorPoint({anchorX, 0.5f});
             m_mainLayer->addChildAtPosition(l, Anchor::BottomLeft, {x, y}, false);
             return l;
@@ -572,11 +573,11 @@ protected:
             box->addChild(chip, 0);
         }
         auto cell = [&](int col, std::string const& t) {
-            auto l = CCLabelBMFont::create(t.c_str(), "chatFont.fnt");
-            l->setScale(0.55f);
+            auto l = CCLabelBMFont::create(t.c_str(), font::file());
+            l->setScale(0.55f * font::chat());
             l->setAnchorPoint({0.f, 0.5f});
             l->setPosition({m_rowW * kColumn[col], m_rowH * 0.5f});
-            l->limitLabelWidth(m_rowW * ((col < 5 ? kColumn[col + 1] : 1.f) - kColumn[col]) - 4.f, 0.55f, 0.2f);
+            l->limitLabelWidth(m_rowW * ((col < 5 ? kColumn[col + 1] : 1.f) - kColumn[col]) - 4.f, 0.55f * font::chat(), 0.2f * font::chat());
             if (r->removed) l->setColor(ccColor3B{150, 150, 150});
             else if (r->seq == m_sel) l->setColor(ccColor3B{255, 230, 90});   // also without the textures
             box->addChild(l, 1);
@@ -619,7 +620,7 @@ protected:
                         : (f.analysis && f.analysis->stale) ? "The result is STALE: the rings show ? until you Analyze again."
                                                             : "Tap a row, then move it, remove its click or verify it.";
         m_info->setString(t.c_str());
-        m_info->limitLabelWidth(m_rowW, 0.55f, 0.2f);
+        m_info->limitLabelWidth(m_rowW, 0.55f * font::chat(), 0.2f * font::chat());
     }
 
     gdfwr::EditRow const* selected() const {
@@ -761,13 +762,13 @@ protected:
         skin::finishBg(m_bgSprite, bg);
         this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
         m_closeBtn->setPosition({skin::kPadL + 14.f, h - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside the screen)
-        this->setTitle(std::string("GDFWR - Frame Window Recorder  v") + GDFWR_VERSION);
+        this->setTitle(std::string("GDFWR - Frame Window Recorder  v") + GDFWR_VERSION, font::file(), 0.7f * font::gold());
         // the five status lines sit on a dark inset (added first, so it is behind them)
         if (auto inset = skin::nineSlice("hud_inset", skin::kInset, {w * 0.95f, h * 0.27f}))
             m_mainLayer->addChildAtPosition(inset, Anchor::BottomLeft, {w * 0.5f, h * 0.76f}, false);
         for (size_t i = 0; i < m_line.size(); i++) {
-            m_line[i] = CCLabelBMFont::create("", "chatFont.fnt");
-            m_line[i]->setScale(0.55f);
+            m_line[i] = CCLabelBMFont::create("", font::file());
+            m_line[i]->setScale(0.55f * font::chat());
             m_line[i]->setAnchorPoint({0.f, 1.f});
             m_mainLayer->addChildAtPosition(m_line[i], Anchor::BottomLeft, {w * 0.04f, h * (0.87f - 0.05f * float(i))}, false);
         }
@@ -776,8 +777,8 @@ protected:
                                  {"Analysis", 0.50f, {tAnalyze, tReplay, tEdit, tPitch, tPractice, tPathfinder}},
                                  {"File", 0.83f, {tSave, tSaveAs, tLoad, tRecordings, tImport, tExport}}};
         for (auto& c : cols) {
-            auto t = CCLabelBMFont::create(c.title, "goldFont.fnt");
-            t->setScale(0.6f);
+            auto t = CCLabelBMFont::create(c.title, font::file());
+            t->setScale(0.6f * font::gold());
             m_mainLayer->addChildAtPosition(t, Anchor::BottomLeft, {w * c.x, h * 0.60f}, false);
             for (size_t i = 0; i < c.tags.size(); i++) {
                 int tag = c.tags[i];
