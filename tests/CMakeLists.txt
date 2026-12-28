@@ -29,3 +29,7 @@ file(GLOB ANALYSIS_TESTS ${CMAKE_CURRENT_SOURCE_DIR}/test_analysis_*.cpp)
 add_executable(gdfwr_analysis_tests ${ANALYSIS_TESTS} ${ANALYSIS} ${SRC}/core/Util.cpp)
 target_include_directories(gdfwr_analysis_tests PRIVATE ${SRC} ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME analysis COMMAND gdfwr_analysis_tests)
+
+add_executable(gdfwr_spam_tests test_spam.cpp ${CORE} ${ANALYSIS})
+target_include_directories(gdfwr_spam_tests PRIVATE ${SRC} ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME spam COMMAND gdfwr_spam_tests)

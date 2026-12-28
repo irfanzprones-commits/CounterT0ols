@@ -13,3 +13,7 @@ ${CXX:-g++} -std=c++23 -O1 -g ${SAN:+-fsanitize=address,undefined -fno-sanitize-
 DIFF="${TMPDIR:-/tmp}/gdfwr_difficulty_tests"
 ${CXX:-g++} -std=c++23 -O1 -g ${SAN:+-fsanitize=address,undefined -fno-sanitize-recover=undefined} -Wall -Wextra -Wpedantic -Isrc -Itests tests/test_difficulty.cpp src/core/*.cpp src/analysis/*.cpp -o "$DIFF"
 "$DIFF"
+# v0.5.8: the spam rule.
+SPAM="${TMPDIR:-/tmp}/gdfwr_spam_tests"
+${CXX:-g++} -std=c++23 -O1 -g ${SAN:+-fsanitize=address,undefined -fno-sanitize-recover=undefined} -Wall -Wextra -Wpedantic -Isrc -Itests tests/test_spam.cpp src/core/*.cpp src/analysis/*.cpp -o "$SPAM"
+"$SPAM"

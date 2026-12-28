@@ -218,6 +218,7 @@ void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) 
     static_assert(sizeof rulesKey == sizeof rules.exponent);
     std::memcpy(&rulesKey, &rules.exponent, sizeof rulesKey);
     rulesKey ^= uint64_t(rules.maxWindow) * 1099511628211ull;
+    for (int v : {int(rules.spam.on), rules.spam.maxGap, rules.spam.minInputs, rules.spam.maxWindow}) rulesKey = (rulesKey ^ uint64_t(v)) * 1099511628211ull;
     if (replay) {
         const uint64_t key = rulesKey ^ uint64_t(reinterpret_cast<uintptr_t>(st.replay.hud.data()));   // one display per playback
         if (!m_wasReplay || key != m_sourceKey) {
@@ -239,7 +240,7 @@ void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) 
     m_haveData = false;
     m_curve = {};
     if (!sameLevel) return;
-    const gdfwr::ReplayPlan plan = gdfwr::buildReplayPlan(*st.file);
+    const gdfwr::ReplayPlan plan = gdfwr::buildReplayPlan(*st.file, rules.spam);
     if (!plan.ok || !plan.numbers) return;
     m_curve = gdfwr::DifficultyCurve(plan.rings, rules);
     m_haveData = true;
@@ -771,6 +772,15 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
     }
     if (!a.warnings.empty() && a.summary.reliableClicks > 0)
         addWrapped("The recording warnings above do not change these numbers: every window was measured by replaying the level.");
+    if (auto const plan = gdfwr::buildReplayPlan(f, game::spamRules()); !plan.spam.empty()) {   // v0.5.8
+        addWrapped("SPAM RULE: the replay rings and counters give a whole spam section one number. The totals above and the list below keep each input's own measured window.");
+        auto num = [](double v) { return v == std::floor(v) ? std::to_string(int(v)) : gdfwr::fw::framesText(v); };
+        for (auto const& s : plan.spam) {
+            std::snprintf(b, sizeof b, "   P%d  ticks %d-%d: %d inputs, measured %s to %s, shown as %s%s", s.player + 1, s.firstTick, s.lastTick, s.inputs,
+                          num(s.lo).c_str(), num(s.hi).c_str(), num(s.value).c_str(), s.lowerBound ? "+" : "");
+            rows.push_back(b);
+        }
+    }
     rows.push_back("");
     for (size_t i = 0; i < a.clicks.size(); i++) {
         auto const& c = a.clicks[i];

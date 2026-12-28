@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.7-alpha.4",
+	"version": "v0.5.8-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -403,6 +403,36 @@
 			"description": "Windows above this many ticks weigh nothing (24: everything on the 25+ line is ignored).",
 			"default": 24,
 			"min": 1,
+			"max": 99
+		},
+		"spam-rule": {
+			"type": "bool",
+			"name": "Spam: one number per spam section",
+			"description": "In rapid clicking every input of a section shows the same number (the median of the measured windows), instead of jumping with how long each swing was held. Rings, counters and Difficulty % follow it. The measurement and the window files keep each input's own window.",
+			"default": true
+		},
+		"spam-max-gap": {
+			"type": "int",
+			"name": "Spam: longest time between inputs (ticks)",
+			"description": "Inputs at most this far apart count as spam (240 ticks = 1 second).",
+			"default": 30,
+			"min": 2,
+			"max": 60
+		},
+		"spam-min-inputs": {
+			"type": "int",
+			"name": "Spam: shortest section (inputs)",
+			"description": "A press and a release are 2 inputs.",
+			"default": 6,
+			"min": 3,
+			"max": 50
+		},
+		"spam-max-window": {
+			"type": "int",
+			"name": "Spam: largest number",
+			"description": "A spam section never shows more than this. 15 is meant for the big wave at 1x in a 1-block gap; set 0 (no limit) for wider corridors.",
+			"default": 15,
+			"min": 0,
 			"max": 99
 		},
 		"difficulty-offset-x": {

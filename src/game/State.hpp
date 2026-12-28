@@ -306,6 +306,7 @@ inline bool foreignButtonChange() {
 }
 
 // v0.5.5: the settings of the Cumulative Difficulty (exponent p, largest rated window), for the label and the exports.
+gdfwr::SpamRules spamRules();   // v0.5.8: the spam settings
 gdfwr::DifficultyRules difficultyRules();
 std::filesystem::path recordingsDir();
 std::tm localTime();  // thread-safe, portable wrapper

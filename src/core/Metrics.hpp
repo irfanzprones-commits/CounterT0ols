@@ -2,6 +2,7 @@
 #pragma once
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "Model.hpp"
 
@@ -22,6 +23,24 @@ std::pair<std::string, std::string> timeWarpText(double frames);
 inline bool belowOneTick(double ticks) { return ticks < 1.0 - 1e-6; }
 inline constexpr uint32_t kBelowOneColor = 0x820000;   // {130, 0, 0}
 
+// v0.5.8, THE SPAM RULE. In a spam part the measured window of one input depends on how long that one swing was held (about "room in the corridor minus the
+// swing"), so the same spam reads 4 on one input and 8 on the next. The rule gives every input of a spam section ONE number: the median of the section.
+// It only re-labels the replay rings (and so the counters, sounds, precision and Difficulty %). The measurement and its exports keep every input's own window.
+struct SpamRules {
+    bool on = true;
+    int maxGap = 30;      // ticks: two inputs of a player at most this far apart belong to rapid input
+    int minInputs = 6;    // a shorter burst is not a spam section (6 inputs = 3 clicks)
+    int maxWindow = 15;   // the largest number a section is given; 0 = no limit
+};
+struct SpamSection {
+    uint8_t player = 0;
+    int firstTick = 0, lastTick = 0;
+    int inputs = 0;                   // how many inputs show the section's number
+    double lo = 0, hi = 0;            // the smallest and largest window measured in it (frames of 1/240 s)
+    double value = 0;                 // the number they all show
+    bool lowerBound = false;          // shown as "N+"
+};
+
 // One ring per final-run action, in execution order.
 struct ReplayRing {
     int tick = 0;
@@ -36,6 +55,8 @@ struct ReplayRing {
     // v0.5.2, only for a window that a time warp touches: `window` is then its real time rounded to whole frames (it picks bucket, colour and sound).
     double frames = 0;        // real time in frames of 1/240 s; 0 = no time warp
     int ticks = 0;            // its physics ticks
+    bool tapRelease = false;  // the release of a tap click (not measured, not part of a spam rhythm)
+    bool spam = false;        // v0.5.8: the number is the one of its spam section, not this input's own
 };
 struct ReplayPlan {
     bool ok = false;          // the replay can start: a macro (final run) exists. Analysis and verification are NOT needed (v0.1.3)
@@ -43,12 +64,15 @@ struct ReplayPlan {
     bool numbers = false;     // the rings carry window numbers (the analysis is CURRENT and the file is VERIFIED)
     std::string note;         // why there are no numbers (only when ok && !numbers); empty otherwise
     std::vector<ReplayRing> rings;
+    std::vector<SpamSection> spam;   // v0.5.8: the spam sections that were given one number
 };
 // A replay is just "play the macro and watch": it needs a macro and nothing else, so the user can check by eye whether the
 // macro passes before (or without) any analysis. Source of the numbers [DECISION, Appendix A item 3]: the stored ANALYSIS
 // section; it must be CURRENT and the file VERIFIED, otherwise every ring is grey and nothing is counted.
 // Action 2i-1 of a player stream = press window of click i, action 2i = its release window (Part 5, step 5; v2: each edge on its own).
-ReplayPlan buildReplayPlan(const GdfwrFile& f);
+ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam = {});
+// Finds the spam sections among the rings (execution order) and gives each one its number. Changes only rings that already have a number.
+std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const SpamRules& rules);
 
 // v0.3.0 ring life: a ring appears at full strength at once (no growing, no animation), stays fully visible for `hold` seconds and then
 // fades out linearly over `fade` seconds. Returns the opacity 0..1; 0 means "remove the ring".

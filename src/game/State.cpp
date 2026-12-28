@@ -84,11 +84,22 @@ std::string describeCode(std::string const& c) {
     return c;
 }
 
+gdfwr::SpamRules spamRules() {
+    auto* mod = Mod::get();
+    gdfwr::SpamRules r;
+    r.on = mod->getSettingValue<bool>("spam-rule");
+    r.maxGap = int(mod->getSettingValue<int64_t>("spam-max-gap"));
+    r.minInputs = int(mod->getSettingValue<int64_t>("spam-min-inputs"));
+    r.maxWindow = int(mod->getSettingValue<int64_t>("spam-max-window"));
+    return r;
+}
+
 gdfwr::DifficultyRules difficultyRules() {
     auto* mod = Mod::get();
     gdfwr::DifficultyRules r;
     r.exponent = mod->getSettingValue<double>("difficulty-exponent");
     r.maxWindow = int(mod->getSettingValue<int64_t>("difficulty-max-window"));
+    r.spam = spamRules();
     return r;
 }
 

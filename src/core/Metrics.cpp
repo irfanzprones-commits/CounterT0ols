@@ -62,7 +62,93 @@ uint32_t windowColor(double ticks) {
     return pack(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b));
 }
 
-ReplayPlan buildReplayPlan(const GdfwrFile& f) {
+namespace {
+double lowerMedian(std::vector<double> v) {   // of an even count: the smaller of the two middle values
+    std::sort(v.begin(), v.end());
+    return v[(v.size() - 1) / 2];
+}
+}  // namespace
+
+std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const SpamRules& rules) {
+    std::vector<SpamSection> out;
+    if (!rules.on || rules.maxGap < 1) return out;
+    for (int player = 0; player < 2; player++) {
+        // the rhythm of this player. The release of a tap does nothing, so a tap click counts from press to press (two "gaps" of half that length).
+        std::vector<size_t> at;
+        for (size_t i = 0; i < rings.size(); i++)
+            if ((rings[i].player & 1) == player && !rings[i].tapRelease) at.push_back(i);
+        if (at.size() < 2) continue;
+        std::vector<double> gap(at.size() - 1);
+        for (size_t k = 0; k + 1 < at.size(); k++) {
+            const bool tapClick = at[k] + 1 < rings.size() && std::any_of(rings.begin() + long(at[k]) + 1, rings.begin() + long(at[k + 1]),
+                                                                          [&](const ReplayRing& r) { return (r.player & 1) == player && r.tapRelease; });
+            gap[k] = double(rings[at[k + 1]].tick - rings[at[k]].tick) / (tapClick ? 2.0 : 1.0);
+        }
+        // input k is rapid when the swing it starts (to the next input) is short: that swing is what its window is made of
+        for (size_t first = 0; first < gap.size();) {
+            if (gap[first] > rules.maxGap) { first++; continue; }
+            size_t end = first;
+            while (end < gap.size() && gap[end] <= rules.maxGap) end++;
+            // The rhythm inside the run: two swings together (up + down), so that a slanted corridor with long and short swings stays one section.
+            // A change of rhythm starts a new section.
+            auto pairAt = [&](size_t k) { return k + 1 < end ? gap[k] + gap[k + 1] : k > first ? gap[k - 1] + gap[k] : 2 * gap[k]; };
+            for (size_t a = first; a < end;) {
+                std::vector<double> period{pairAt(a)};
+                size_t b = a + 1;
+                for (; b < end; b++) {
+                    const double usual = lowerMedian(period), slack = std::max(6.0, usual / 3.0);
+                    if (std::abs(pairAt(b) - usual) <= slack) period.push_back(pairAt(b));
+                    else if (b > a + 1 && std::abs(gap[b - 1] + gap[b] - usual) <= slack) period.push_back(gap[b - 1] + gap[b]);   // the last swing before a change
+                    else break;
+                }
+                if (int(b - a) >= std::max(2, rules.minInputs)) {
+                    std::vector<double> exact, known;
+                    for (size_t k = a; k < b; k++) {
+                        const ReplayRing& r = rings[at[k]];
+                        if (!r.known) continue;
+                        known.push_back(ringFrames(r));
+                        if (!r.plus) exact.push_back(ringFrames(r));
+                    }
+                    // enough exact windows: their median. A very fast spam can have none (each window stops at its neighbour): then it is "at least".
+                    const bool bound = exact.size() < 3;
+                    const std::vector<double>& from = bound ? known : exact;
+                    if (from.size() >= 3) {
+                        const double median = lowerMedian(from);
+                        const bool capped = rules.maxWindow > 0 && median > rules.maxWindow;
+                        SpamSection s;
+                        s.player = uint8_t(player);
+                        s.value = capped ? double(rules.maxWindow) : median;
+                        s.lowerBound = bound && !capped;
+                        s.firstTick = rings[at[a]].tick;
+                        s.lastTick = rings[at[b - 1]].tick;
+                        s.lo = *std::min_element(known.begin(), known.end());
+                        s.hi = *std::max_element(known.begin(), known.end());
+                        for (size_t k = a; k < b; k++) {
+                            ReplayRing& r = rings[at[k]];
+                            if (!r.known) continue;   // dead, unstable, not analysed: stays as it is
+                            if (r.plus && !bound && ringFrames(r) > median) continue;   // "at least 20" must not turn into 5
+                            const bool decimal = s.value != std::floor(s.value) || r.frames > 0;
+                            r.window = std::clamp(decimal ? fw::framesClass(s.value) : int(s.value), 1, 99);
+                            r.width = s.value;
+                            r.frames = decimal ? s.value : 0;
+                            r.plus = s.lowerBound;
+                            r.bucket = replayBucket(r.window);
+                            r.spam = true;
+                            s.inputs++;
+                        }
+                        out.push_back(s);
+                    }
+                }
+                a = b;
+            }
+            first = end;
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const SpamSection& x, const SpamSection& y) { return x.firstTick < y.firstTick; });
+    return out;
+}
+
+ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam) {
     ReplayPlan p;
     if (!f.macro.finalRun.exists || finalRunEvents(f.macro).empty()) { p.reason = "There is no macro to replay."; return p; }
     if (!f.analysis) p.note = "No analysis yet: the replay shows the macro only. Run Analyze for the window numbers.";
@@ -86,6 +172,7 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f) {
             // finished press keeps its number when a save point stopped the analysis before (or during) its release.
             // not a number to show: unreliable / random / unstable / not analysed / raw window unresolved, or no measurement at all
             bool bad = (c.flags & (ClickFlag::Unreliable | ClickFlag::Random | ClickFlag::Unstable | ClickFlag::RawUnresolved)) || !w.analysed || w.na;
+            r.tapRelease = a % 2 != 0 && w.notMeasured;
             if (c.flags & ClickFlag::Dead) { r.insensitive = true; bad = true; }   // measured: removing this click changes nothing (not a window to count)
             else if (w.notMeasured) r.insensitive = true;                          // the release of a tap: not measured, so not shown, not heard, not counted
             else if (!bad && w.releaseInsensitive) r.insensitive = true;   // measured: this release never mattered (not a window to count)
@@ -104,6 +191,7 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f) {
         }
         p.rings.push_back(r);
     }
+    p.spam = applySpamRule(p.rings, spam);
     p.ok = true;
     return p;
 }

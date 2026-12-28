@@ -516,7 +516,8 @@ TEST(view_an_end_that_is_a_death_far_later_is_a_lower_bound_never_frame_perfect_
             // edges up to tick 154. Those are N+ and are not counted as windows of one tick; the 16 edges from tick 168 to 378 are the windows of one tick.
             CHECK_EQ(v.counters.nPlus, 11);
             CHECK_EQ(v.counters.b1, 16);
-            auto plan = buildReplayPlan(m.file);
+            SpamRules noSpam; noSpam.on = false;   // v0.5.8: this toy macro is rapid input; the test is about the ring of one window
+            auto plan = buildReplayPlan(m.file, noSpam);
             CHECK(plan.ok && plan.numbers && plan.rings[0].known && plan.rings[0].plus && plan.rings[0].window == 1);   // the ring says "1+"
         } else {
             CHECK(!(first.flags & ClickFlag::LaterLimit) && !(first.flags & ClickFlag::FramePerfect));

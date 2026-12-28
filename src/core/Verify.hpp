@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "Metrics.hpp"
 #include "Model.hpp"
 #include "Trace.hpp"
 #include "analysis/Baseline.hpp"
@@ -22,7 +23,7 @@ struct EditRow {
     bool edited = false, removed = false, added = false;   // added = a synthetic event of the mod
 };
 // Every press and release of the final run in execution order, removed ones included.
-std::vector<EditRow> editRows(const GdfwrFile& f);
+std::vector<EditRow> editRows(const GdfwrFile& f, const SpamRules& spam = {});
 
 // Was the click that `seq` belongs to moved or removed?
 bool clickIsEdited(const Macro& m, uint32_t seq);

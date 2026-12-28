@@ -593,7 +593,7 @@ protected:
         return box;
     }
 
-    void reload() { m_rows = gdfwr::editRows(*S().file); }
+    void reload() { m_rows = gdfwr::editRows(*S().file, game::spamRules()); }
 
     int selectedIndex() const {
         for (size_t i = 0; i < m_rows.size(); i++)

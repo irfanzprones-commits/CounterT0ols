@@ -1,3 +1,12 @@
+# 0.5.8-alpha.1 - spam rule
+**Not run in Geometry Dash** (Geode-free suites, including tests built from the "spam c0rrid0r" result; glue syntax check against stubs).
+- **The report.** One wave spam reads 8, 5, 8, 7, 5, 6, 4, 5, 5.
+- **Cause.** A spam input is measured with the next input moving along, so its window is about the room in the corridor minus the swing between the two. In that result window + gap is 21 or 22 for all eight rapid inputs, and the gaps run from 13 to 17 ticks.
+- **Spam rule** (setting `spam-rule`, on). Inputs of one player at most `spam-max-gap` (30) ticks apart, at least `spam-min-inputs` (6) of them with a steady rhythm, are a spam section. All of them show the median of their windows (never above `spam-max-window`, 15). In the report: ticks 170 to 280 all show 5. The input that leaves the spam keeps its own window.
+- **What follows it.** Rings, counters, sounds, precision, Difficulty % and the editor's list. The result screen lists each section with the smallest and largest window measured in it. `headline_ticks` in the window files is still each input's own window; their weight and cumulative columns follow the rule.
+- **No new Analyze needed.** The rule works on saved results. The result format is unchanged.
+- **Limits.** It is a counting rule, not a new measurement. A section that gets narrower while the rhythm stays the same is averaged together.
+
 # 0.5.7-alpha.4 - ship rule
 **Not run in Geometry Dash** (Geode-free suites, including new tests against a toy ship with momentum; glue syntax check against stubs).
 - **Fixed.** Ship windows were too wide with "Count desync ticks" on (a failing offset only had to reach the input after the next one, before the momentum error shows) and too narrow with it off (a tight spot far away shrank the click).

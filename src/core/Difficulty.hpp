@@ -17,6 +17,7 @@ inline constexpr int kDifficultyMaxWindowDefault = kRingMaxWindow;   // 24: the 
 struct DifficultyRules {
     double exponent = kDifficultyExponentDefault;   // p: 1.0 linear, 1.5 balanced, 2.0 strict
     int maxWindow = kDifficultyMaxWindowDefault;    // the largest window that still has a weight
+    SpamRules spam{};   // v0.5.8: the same spam rule as the rings, so A% and the exported weights agree with what is shown
 };
 
 // 1 / window^p for 1 <= window <= maxWindow, otherwise 0.

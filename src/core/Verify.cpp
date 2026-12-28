@@ -38,8 +38,8 @@ std::vector<Event> clickEvents(const Macro& m, uint32_t seq) {
 
 }  // namespace
 
-std::vector<EditRow> editRows(const GdfwrFile& f) {
-    const ReplayPlan plan = buildReplayPlan(f);   // one ring per event of the final run (removed ones are not part of it)
+std::vector<EditRow> editRows(const GdfwrFile& f, const SpamRules& spam) {
+    const ReplayPlan plan = buildReplayPlan(f, spam);   // one ring per event of the final run (removed ones are not part of it)
     std::vector<EditRow> rows;
     int presses[2] = {0, 0};
     std::map<uint32_t, int> clickOfSeq;

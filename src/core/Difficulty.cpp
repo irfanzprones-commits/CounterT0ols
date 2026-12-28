@@ -62,7 +62,7 @@ fw::ExportDifficulty exportDifficulty(const GdfwrFile& f, const DifficultyRules&
     fw::ExportDifficulty out;
     out.exponent = rules.exponent;
     out.maxWindow = rules.maxWindow;
-    const ReplayPlan plan = buildReplayPlan(f);   // one ring per action of the final run, in order: the same indices as the inputs of the result
+    const ReplayPlan plan = buildReplayPlan(f, rules.spam);   // one ring per action of the final run, in order: the same indices as the inputs of the result
     if (!plan.ok) return out;
     const DifficultyCurve curve(plan.rings, rules);
     out.totalWeight = curve.total();
