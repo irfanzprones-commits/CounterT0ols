@@ -119,7 +119,7 @@ bool startReplay(PlayLayer* pl, std::string& err) {
     probeRealArm();          // v0.4.4: the recorder of the collision machinery (setting "probe-enabled"); it only reads the game
     auto* hud = ui::ReplayHud::create(gdfwr::realTimeLevelTicks(*S.file));   // v0.5.2: an attempt lasts this long in real time
     hud->setID(std::string(kReplayHudId));
-    pl->m_uiLayer->addChild(hud, 99);
+    pl->m_uiLayer->addChild(hud, 98);   // under the Difficulty % (99), so that no ring covers it
     S.replay.hud = hud;
     s_huds.push_back(hud);   // v0.4.8: every display ever made is known here, so dropReplayHud can end all of them, not only the one State points at
     return true;

@@ -1,3 +1,7 @@
+# 0.5.7-alpha.3 - rings behind the HUD text
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- Rings (with their numbers) are drawn behind the counters, ms / Hz, precision and Difficulty %.
+
 # 0.5.7-alpha.2 - smaller ring with thick outlines, ms / Hz for every ring
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **Ring.** Size and line thickness measured from the NaN reference: 27.85 units across (was 40), dark outlines 0.145 of the radius (was 0.07). The window number is smaller to match.

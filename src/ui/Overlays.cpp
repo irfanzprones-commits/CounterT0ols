@@ -385,7 +385,7 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     r.node->addChild(r.text, 1);
     const double frames = gdfwr::ringFrames(ring);   // 0 for the grey "?": no text
     if (frames > 0 && mod->getSettingValue<bool>("ring-timewarp-detail")) this->showWarp(frames);
-    this->addChild(r.node.data(), 10);
+    this->addChild(r.node.data(), -1);   // behind every HUD text: a ring never covers a counter or ms / Hz
     this->paintRing(r, 1.f);
     m_rings.push_back(std::move(r));
 
