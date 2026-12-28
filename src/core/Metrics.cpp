@@ -77,6 +77,33 @@ double lowerMedian(std::vector<double> v) {   // of an even count: the smaller o
     std::sort(v.begin(), v.end());
     return v[(v.size() - 1) / 2];
 }
+
+// v0.5.9-alpha.4. A rhythm can stay the same while the corridor changes (a portal, other spikes), so a rhythm section is also cut where the LEVEL of its windows
+// changes and stays changed. [a, b) are positions in the player's rhythm `at`. Returns the position of the best cut, or a when there is none. A cut needs at least
+// `least` inputs on each side, medians at least 2.5 frames and a quarter apart, and 9 in 10 windows of each side on their own side of the middle: windows that only
+// alternate or scatter are never cut.
+size_t levelCut(const std::vector<ReplayRing>& rings, const std::vector<size_t>& at, size_t a, size_t b, size_t least) {
+    size_t best = a;
+    double bestWrong = 1.0, bestStep = 0.0;
+    for (size_t cut = a + least; cut + least <= b; cut++) {
+        std::vector<double> side[2];
+        for (size_t k = a; k < b; k++) {
+            const ReplayRing& r = rings[at[k]];
+            if (r.known && !r.plus) side[k >= cut].push_back(ringFrames(r));
+        }
+        if (side[0].size() < 3 || side[1].size() < 3) continue;
+        const double m0 = lowerMedian(side[0]), m1 = lowerMedian(side[1]), step = std::abs(m1 - m0);
+        if (step < std::max(2.5, std::max(m0, m1) / 4.0)) continue;
+        const double middle = (m0 + m1) / 2.0;
+        size_t wrong[2] = {0, 0};
+        for (int i = 0; i < 2; i++)
+            for (double v : side[i]) wrong[i] += (v > middle) != ((i ? m1 : m0) > middle);
+        if (wrong[0] * 10 > side[0].size() || wrong[1] * 10 > side[1].size()) continue;
+        const double share = double(wrong[0] + wrong[1]) / double(side[0].size() + side[1].size());
+        if (share < bestWrong || (share == bestWrong && step > bestStep)) { best = cut; bestWrong = share; bestStep = step; }
+    }
+    return best;
+}
 }  // namespace
 
 std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const SpamRules& rules) {
@@ -111,7 +138,16 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
                     else if (b > a + 1 && std::abs(gap[b - 1] + gap[b] - usual) <= slack) period.push_back(gap[b - 1] + gap[b]);   // the last swing before a change
                     else break;
                 }
-                if (int(b - a) >= std::max(2, rules.minInputs)) {
+                // one rhythm, but the windows may sit on different levels: each level is a section of its own
+                std::vector<std::pair<size_t, size_t>> parts, todo{{a, b}};
+                while (!todo.empty()) {
+                    const auto [from, to] = todo.back();
+                    todo.pop_back();
+                    const size_t cut = levelCut(rings, at, from, to, size_t(std::max(3, rules.minInputs)));
+                    if (cut == from) parts.push_back({from, to});
+                    else { todo.push_back({from, cut}); todo.push_back({cut, to}); }
+                }
+                for (const auto& [a, b] : parts) if (int(b - a) >= std::max(2, rules.minInputs)) {
                     std::vector<double> exact, known;
                     for (size_t k = a; k < b; k++) {
                         const ReplayRing& r = rings[at[k]];
