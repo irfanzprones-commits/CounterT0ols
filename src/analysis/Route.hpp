@@ -65,6 +65,8 @@ constexpr int kModeUnknown = -1;
 constexpr bool isTapMode(int mode) { return mode == 0 || mode == 2 || mode == 3 || mode == 6 || mode == 7; }
 // The WAVE (mode 4): its height is the integral of the clicks (it climbs while the button is down and falls while it is up, at a fixed slope), see the wave rule in Search.hpp.
 constexpr bool isWaveMode(int mode) { return mode == 4; }
+// The SHIP (mode 1) has momentum: the button changes its acceleration, see the ship rule in Search.hpp.
+constexpr bool isShipMode(int mode) { return mode == 1; }
 // The mode each input of the macro is applied in: the value of the LAST Mode event of the input's player that happened BEFORE the input's tick (an event carries
 // the tick of the step in which the game changed the mode; the inputs of that tick were applied before that step, so they were still in the old mode).
 // kModeUnknown when the route has no Mode event of that player before the input: the route then does not say, and nothing may be assumed.

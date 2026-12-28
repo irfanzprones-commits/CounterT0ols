@@ -1,3 +1,9 @@
+# 0.5.7-alpha.4 - ship rule
+**Not run in Geometry Dash** (Geode-free suites, including new tests against a toy ship with momentum; glue syntax check against stubs).
+- **Fixed.** Ship windows were too wide with "Count desync ticks" on (a failing offset only had to reach the input after the next one, before the momentum error shows) and too narrow with it off (a tight spot far away shrank the click).
+- **Ship rule** (setting `fw-ship-rule`, on by default). A moved ship click that fails with the rest unchanged may be saved by re-timing the next two inputs after its partner (`fw-ship-range`, 3), and must survive `fw-ship-horizon` ticks (60). Such ticks are flagged DESYNC and listed in the note. Rules and limits: `docs/SHIP_RULES.md`.
+- Result format 9. Results made before are not reused and ship parts need many more runs.
+
 # 0.5.7-alpha.3 - rings behind the HUD text
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - Rings (with their numbers) are drawn behind the counters, ms / Hz, precision and Difficulty %.

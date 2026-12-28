@@ -199,6 +199,11 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
                       "off for the rest of the level. Such an offset is judged until the NEXT click of the same player has acted (marked 'local' in the exports and listed in the note of the window), "
                       "not to the end of the level, so the window is what the click itself allows and does not shrink to the tightest place far later in the level. Every other offset is a run to "
                       "the end. The setting 'Wave: judge the leftover half tick until the next click' turns this off.");
+    if (r->header.options.shipRule)
+        out.push_back("SHIP RULE: the ship has momentum, so a click that is moved leaves it higher or lower than recorded. A moved ship click that fails with the rest of the recording "
+                      "unchanged is tried again with the next inputs re-timed by a few ticks, and counts when the ship is then still alive " + std::to_string(r->header.options.shipHorizon) +
+                      " ticks past the second of those inputs (240 ticks = 1 second). Such a tick is flagged DESYNC and the note of its window says which inputs were moved. It does not mean "
+                      "that the level can be finished from there. The setting 'Ship: allow re-flying after a moved click' turns this off.");
     if (r->header.options.desyncRule)
         out.push_back("DESYNC TICKS: a moved click can survive while LATER recorded ticks stop working. Such a tick is counted when the run survives this click and the next one (the "
                       "next click where it was recorded, or moved by a few ticks), in every mode. The click is flagged DESYNC and the note of its window lists the ticks. A desync tick "

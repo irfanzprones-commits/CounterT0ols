@@ -205,13 +205,27 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
                 if (base_.samples[size_t(t)].dashing & dashMask_) dashTick_ = t;
         }
     }
-    if (opt_.desync && !dashPress()) {
+    const bool shipAsked = opt_.shipHorizon > 0 && opt_.model == WindowModel::Linked && !tapPress_ && !dash_ &&
+                           std::find(opt_.shipInputs.begin(), opt_.shipInputs.end(), e.seq) != opt_.shipInputs.end();
+    if ((opt_.desync || shipAsked) && !dashPress()) {
         std::vector<uint32_t> idle = opt_.idlePresses;
         idle.insert(idle.end(), opt_.tapPresses.begin(), opt_.tapPresses.end());
         next_ = nextActingInput(inputs_, index_, idle, opt_.noPartner);
         if (next_ != kNoInput) {
             after_ = nextActingInput(inputs_, next_, idle);
             nextIdleRelease_ = inputs_[next_].edge == Edge::Press && std::find(idle.begin(), idle.end(), inputs_[next_].seq) != idle.end();
+        }
+    }
+    if (shipAsked && next_ != kNoInput && after_ != kNoInput) {
+        auto inShip = [&](size_t i) { return std::find(opt_.shipInputs.begin(), opt_.shipInputs.end(), inputs_[i].seq) != opt_.shipInputs.end(); };
+        // without an input of the ship to correct with there is nothing to re-time: the click keeps the rules it had
+        if (inShip(next_) && inShip(after_)) {
+            ship_ = true;
+            fix1_ = after_;
+            const size_t second = nextActingInput(inputs_, fix1_, {}, opt_.noPartner);
+            if (second != kNoInput && inShip(second)) fix2_ = second;
+            const long long h = (long long)inputs_[fix2_ != kNoInput ? fix2_ : fix1_].tick + opt_.shipHorizon;
+            shipHorizonTick_ = int(std::min<long long>(h, opt_.hardLimitTick));
         }
     }
     setupLimits();
@@ -306,6 +320,7 @@ Query InputSearch::chosenQuery(int tau, bool confirm, bool repeat) const {
     const auto it = chosen_.find(tau);
     if (it != chosen_.end()) q.partnerTau = it->second;
     if (const auto d = desyncShift_.find(tau); d != desyncShift_.end()) { q.desync = true; q.nextShift = d->second; q.partnerTau = kPartnerSameAsTau; }
+    if (const auto s = shipMoves_.find(tau); s != shipMoves_.end()) { q.ship = true; q.nextShift = s->second[0]; q.fix1 = s->second[1]; q.fix2 = s->second[2]; }
     return q;
 }
 
@@ -348,10 +363,82 @@ bool InputSearch::diesTheSame(int tau, int shift) const {
 void InputSearch::noteFailure(const Query& q, const Outcome& o) {
     if ((next_ == kNoInput && !dashPress()) || o.pass() || o.verdict == Verdict::Invalid) return;
     const int shift = q.desync ? q.nextShift : (moveWithPartner(q.tau) && partner_ == next_ ? shiftOf(q) : 0);
-    failures_[q.tau].push_back({shift, o.verdict == Verdict::Death ? o.deathTick : -1});
+    const int death = o.verdict == Verdict::Death ? o.deathTick : -1;
+    if (ship_) shipFailures_[q.tau].push_back({Moves{shift, q.fix1, q.fix2}, death});
+    else failures_[q.tau].push_back({shift, death});
+}
+
+// ---- the ship rule: may the ship be saved by re-timing what follows? ----------------------------------------------------------------------------
+std::optional<std::vector<InputEvent>> InputSearch::shipMoved(int tau, const Moves& m) const {
+    std::vector<InputEvent> v = inputs_;
+    v[index_].tick += tau;
+    v[next_].tick += m[0];
+    v[fix1_].tick += m[1];
+    if (fix2_ != kNoInput) v[fix2_].tick += m[2];
+    size_t prev = kNoInput;
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].player != inputs_[index_].player) continue;
+        if (prev != kNoInput && v[i].tick - v[prev].tick < std::min(inputs_[i].tick - inputs_[prev].tick, 1)) return std::nullopt;
+        if (v[i].tick != inputs_[i].tick && (v[i].tick < 0 || v[i].tick > base_.endTick)) return std::nullopt;
+        prev = i;
+    }
+    std::stable_sort(v.begin(), v.end(), [](const InputEvent& a, const InputEvent& b) { return a.tick < b.tick; });
+    return v;
+}
+
+// Two runs of one offset are the same run up to the first tick at which their inputs differ: a death before it happens in the other one too.
+bool InputSearch::diesTheSameShip(int tau, const Moves& m) const {
+    const auto it = shipFailures_.find(tau);
+    if (it == shipFailures_.end()) return false;
+    const std::array<size_t, 3> who{next_, fix1_, fix2_};
+    for (const ShipFailure& f : it->second) {
+        if (f.deathTick < 0 || f.deathTick > shipHorizonTick_) continue;
+        int firstDifference = INT_MAX;
+        for (size_t k = 0; k < who.size(); k++)
+            if (who[k] != kNoInput && f.m[k] != m[k]) firstDifference = std::min(firstDifference, inputs_[who[k]].tick + std::min(f.m[k], m[k]));
+        if (f.deathTick < firstDifference) return true;
+    }
+    return false;
+}
+
+bool InputSearch::beginShipCheck(int tau) {
+    checkTau_ = tau;
+    checkPos_ = 0;
+    shipQueue_.clear();
+    auto add = [&](int p, int a, int b) {
+        const Moves m{p, a, fix2_ != kNoInput ? b : 0};
+        if (std::find(shipQueue_.begin(), shipQueue_.end(), m) == shipQueue_.end()) shipQueue_.push_back(m);
+    };
+    add(tau, 0, 0);
+    add(0, 0, 0);
+    // every re-timing of F1 and F2, smallest first; within one size the equal move (a whole later pulse: height) before the others
+    for (int k = 1; k <= opt_.shipRange; k++) {
+        add(tau, -k, -k); add(tau, k, k);
+        add(tau, -k, 0); add(tau, k, 0);
+        add(tau, 0, -k); add(tau, 0, k);
+        for (int j = -k; j <= k; j++) { add(tau, -k, j); add(tau, k, j); add(tau, j, -k); add(tau, j, k); }
+    }
+    for (int k = 1; k <= opt_.shipRange; k++) { add(tau - k, 0, 0); add(tau + k, 0, 0); }
+    const auto q = nextDesyncQuery();
+    if (!q) return false;
+    pending_ = *q;
+    return true;
 }
 
 std::optional<Query> InputSearch::nextDesyncQuery() {
+    if (ship_) {
+        while (checkPos_ < shipQueue_.size()) {
+            const Moves m = shipQueue_[checkPos_++];
+            if (diesTheSameShip(checkTau_, m) || !shipMoved(checkTau_, m)) continue;
+            Query q;
+            q.tau = checkTau_;
+            q.desync = true;
+            q.ship = true;
+            q.nextShift = m[0]; q.fix1 = m[1]; q.fix2 = m[2];
+            return q;
+        }
+        return std::nullopt;
+    }
     while (checkPos_ < checkQueue_.size()) {
         const int shift = checkQueue_[checkPos_++];
         if (diesTheSame(checkTau_, shift) || !desyncInputs(checkTau_, shift)) continue;
@@ -381,6 +468,7 @@ bool InputSearch::beginDashCheck(int tau) {
 
 bool InputSearch::beginDesyncCheck(int tau) {
     if (dashPress()) return beginDashCheck(tau);
+    if (ship_) return tau != 0 && beginShipCheck(tau);
     if (next_ == kNoInput || tau == 0) return false;
     checkTau_ = tau;
     checkPos_ = 0;
@@ -413,12 +501,14 @@ void InputSearch::acceptDesync(const Query& q, const Outcome& o) {
     demoted_.erase(q.tau);
     killers_.erase(q.tau);
     desyncShift_[q.tau] = q.nextShift;
+    if (q.ship) shipMoves_[q.tau] = Moves{q.nextShift, q.fix1, q.fix2};
     pass_.add(q.tau);
 }
 
 std::vector<InputEvent> InputSearch::trialInputs(const Query& q) const {
     if (q.remove) return removedInputs(inputs_, index_);
     if (q.desync && dashPress()) return movedInputs(inputs_, index_, q.tau);
+    if (q.ship) return *shipMoved(q.tau, Moves{q.nextShift, q.fix1, q.fix2});
     if (q.desync) return *desyncInputs(q.tau, q.nextShift);        // only queries whose list is possible are made
     return moveWithPartner(q.tau) ? movedLinkedInputs(inputs_, index_, partner_, q.tau, shiftOf(q)) : movedInputs(inputs_, index_, q.tau);
 }
@@ -427,6 +517,13 @@ int InputSearch::lastChanged(int tau) const {
     return moveWithPartner(tau) ? lastChangedTickLinked(inputs_, index_, partner_, tau) : lastChangedTick(inputs_, index_, tau);
 }
 int InputSearch::lastChanged(const Query& q) const {
+    if (q.ship) {
+        int last = lastChangedTick(inputs_, index_, q.tau);
+        if (q.nextShift) last = std::max(last, lastChangedTick(inputs_, next_, q.nextShift));
+        if (q.fix1) last = std::max(last, lastChangedTick(inputs_, fix1_, q.fix1));
+        if (q.fix2) last = std::max(last, lastChangedTick(inputs_, fix2_, q.fix2));
+        return last;
+    }
     if (q.desync) {
         int last = lastChangedTick(inputs_, index_, q.tau);
         if (tapPress_ && partner_ != kNoInput && q.tau >= holdTicks_) last = std::max(last, lastChangedTick(inputs_, partner_, q.tau));
@@ -489,6 +586,12 @@ void InputSearch::fillRequest(TrialRequest& rq, const Query& q, const std::vecto
         rq.rejoinAfterTick = -1;
         rq.baselineHashes = nullptr;
         rq.wantTrace = true;                       // the judge reads whether the player is dashing
+    } else if (q.ship) {
+        rq.toCompletion = false;
+        const long long h = std::max<long long>((long long)shipHorizonTick_, std::max<long long>((long long)last + 1, (long long)rq.physTo + 1));
+        rq.horizonTick = int(std::min<long long>(h, opt_.hardLimitTick));
+        rq.rejoinAfterTick = -1;
+        rq.baselineHashes = nullptr;
     } else if (q.desync && after_ != kNoInput) {
         rq.toCompletion = false;
         const long long h = std::max<long long>((long long)desyncHorizon(), std::max<long long>((long long)last + 1, (long long)rq.physTo + 1));
@@ -523,7 +626,8 @@ void InputSearch::fillRequest(TrialRequest& rq, const Query& q, const std::vecto
         rq.baselineHashes = &base_.hashes;
     }
     rq.tag = "input " + std::to_string(index_) + " tau " + std::to_string(q.tau) + (q.partnerTau != kPartnerSameAsTau ? " partner " + std::to_string(q.partnerTau) : std::string()) +
-             (q.desync ? " desync check, next " + std::to_string(q.nextShift) : std::string()) + (q.confirm ? " confirm" : q.repeat ? " repeat" : "");
+             (q.ship ? " ship recovery, partner " + std::to_string(q.nextShift) + " fix " + std::to_string(q.fix1) + " " + std::to_string(q.fix2)
+                    : q.desync ? " desync check, next " + std::to_string(q.nextShift) : std::string()) + (q.confirm ? " confirm" : q.repeat ? " repeat" : "");
 }
 
 // ---- driving -----------------------------------------------------------------------------------------------------------------------------------
@@ -698,7 +802,9 @@ bool InputSearch::freeNow() const {
 std::optional<int> InputSearch::nextConfirm() const {
     std::set<int> cand;
     for (const auto& p : pass_.pieces()) {
-        const bool all = opt_.horizon == HorizonPolicy::Thorough || dashPress() || p.ticks() <= opt_.confirmSmall || (next_ != kNoInput && p.ticks() <= kDesyncLabelTicks);
+        // the desync and ship rules tell clean ticks from the others, so every pass of a small piece is run to the end
+        const bool all = opt_.horizon == HorizonPolicy::Thorough || dashPress() || p.ticks() <= opt_.confirmSmall ||
+                         ((opt_.desync || ship_) && next_ != kNoInput && p.ticks() <= kDesyncLabelTicks);
         if (all) for (int t = p.lo; t <= p.hi; t++) cand.insert(t);
         else { cand.insert(p.lo); cand.insert(p.hi); }
     }
@@ -828,6 +934,7 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
         if (desyncShift_.count(p.lo) || desyncShift_.count(p.hi)) {
             w.toCompletion = false;
             if (dashPress()) w.screenHorizon = std::max(0, releaseTick_ - tick_);
+            else if (ship_) w.screenHorizon = std::max(0, shipHorizonTick_ - inputs_[next_].tick);
             else if (after_ != kNoInput) w.screenHorizon = std::max(0, desyncHorizon() - inputs_[next_].tick);
         }
     if (!desyncShift_.empty()) w.desyncNextTick = dashPress() ? releaseTick_ : inputs_[next_].tick;
@@ -852,7 +959,22 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
             w.note = w.note.empty() ? why : w.note + "; " + why;
         }
     }
-    if (!desyncShift_.empty() && !dashPress()) {
+    if (!shipMoves_.empty()) {
+        auto signedNum = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+        std::string ts;
+        for (const auto& [t, m] : shipMoves_) {
+            std::string how;
+            auto moved = [&](size_t i, int by) {
+                if (i == kNoInput || by == 0) return;
+                how += (how.empty() ? "" : " and ") + std::to_string(inputs_[i].tick) + " -> " + std::to_string(inputs_[i].tick + by);
+            };
+            moved(next_, m[0]); moved(fix1_, m[1]); moved(fix2_, m[2]);
+            ts += (ts.empty() ? "" : ", ") + signedNum(t) + (how.empty() ? " (inputs as recorded)" : " (" + how + ")");
+        }
+        const std::string why = "ship rule: these offsets need the ship to be re-flown and were followed to tick " + std::to_string(shipHorizonTick_) +
+                                ", not to the end of the level: " + ts;
+        w.note = w.note.empty() ? why : w.note + "; " + why;
+    } else if (!desyncShift_.empty() && !dashPress()) {
         std::string ts;
         for (const auto& [t, shift] : desyncShift_) {
             const int nt = inputs_[next_].tick;

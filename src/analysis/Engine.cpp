@@ -32,6 +32,9 @@ OptionsSnapshot snapshotOf(const EngineOptions& o) {
     s.desyncRule = o.desyncRule;
     s.desyncRange = o.desyncRule ? std::clamp(o.desyncRange, 1, 12) : 0;
     s.waveSize = s.waveRule;
+    s.shipRule = o.shipRule && o.search.model == WindowModel::Linked;
+    s.shipHorizon = s.shipRule ? std::clamp(o.shipHorizon, 12, 480) : 0;
+    s.shipRange = s.shipRule ? std::clamp(o.shipRange, 1, 12) : 0;
     s.baselineReplays = std::max(2, o.baseline.replays);
     s.canaryEvery = o.canaryEvery;
     s.pruneDead = o.pruneDead;
@@ -237,6 +240,18 @@ void Engine::prepareSearch() {
             for (size_t i = 0; i < inputs_.size(); i++)
                 if (isWaveMode(modes[i])) opt_.search.waveInputs.push_back(inputs_[i].seq);
             opt_.search.waveLocal = opt_.waveLocal && !opt_.desyncRule;
+        }
+    }
+    // The ship rule: which inputs are applied in the ship (the route of the baseline says so).
+    if (opt_.shipRule && opt_.search.model == WindowModel::Linked) {
+        if (!env_.reportsMode) {
+            store_.notes.push_back("The ship rule was not applied: the game does not report which mode the player is in, so the mode of a click cannot be told.");
+        } else {
+            const std::vector<int> modes = modesOfInputs(inputs_, baseline_->route);
+            for (size_t i = 0; i < inputs_.size(); i++)
+                if (isShipMode(modes[i])) opt_.search.shipInputs.push_back(inputs_[i].seq);
+            opt_.search.shipHorizon = std::clamp(opt_.shipHorizon, 12, 480);
+            opt_.search.shipRange = std::clamp(opt_.shipRange, 1, 12);
         }
     }
     // v0.5.3, the DASH ORB RULE (part of the tap rule): in a tap mode the release normally does nothing, but it ENDS a dash. A click is a dash click when the baseline
@@ -625,7 +640,8 @@ void Engine::finalizeHeader() {
         if (++windows <= 8) list += (list.empty() ? "" : ", ") + std::string("tick ") + std::to_string(w.tick) + ": " + std::to_string(n) + " of " + std::to_string(w.headlineTicks());
     }
     if (ticks)
-        store_.notes.push_back("Desync: " + std::to_string(ticks) + " counted tick(s) in " + std::to_string(windows) + " window(s) survive their own click and the next one, but the recording does not hold after them (" +
+        store_.notes.push_back("Desync: " + std::to_string(ticks) + " counted tick(s) in " + std::to_string(windows) + " window(s) " +
+                               (store_.header.options.shipRule ? "survive under the desync or ship rule" : "survive their own click and the next one") + ", but the recording does not hold after them (" +
                                list + (windows > 8 ? ", ..." : "") + ").");
 }
 

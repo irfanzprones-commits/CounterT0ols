@@ -43,6 +43,9 @@ FwSettings readFwSettings() {
     o.waveLocal = m->getSettingValue<bool>("fw-wave-local"); // wave: the half tick that no whole tick pays back is judged until the next click (analysis/Search.hpp)
     o.desyncRule = m->getSettingValue<bool>("fw-desync-rule");   // every mode: count a tick whose click survives although the later recorded ticks do not (analysis/Search.hpp)
     o.desyncRange = clampInt(m->getSettingValue<int64_t>("fw-desync-range"), 1, 12);
+    o.shipRule = m->getSettingValue<bool>("fw-ship-rule");     // ship: a moved click may be saved by re-timing what follows (analysis/Search.hpp)
+    o.shipHorizon = clampInt(m->getSettingValue<int64_t>("fw-ship-horizon"), 12, 480);
+    o.shipRange = clampInt(m->getSettingValue<int64_t>("fw-ship-range"), 1, 12);
     auto h = m->getSettingValue<std::string>("fw-horizon");
     o.search.horizon = h == "screen" ? gdfwr::fw::HorizonPolicy::Screen : h == "thorough" ? gdfwr::fw::HorizonPolicy::Thorough : gdfwr::fw::HorizonPolicy::ConfirmEdges;
     // v0.4.15: the grid test (analysis/Engine.hpp): every combination of a few chosen clicks, after the windows

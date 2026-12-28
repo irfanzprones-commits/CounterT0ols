@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.7-alpha.3",
+	"version": "v0.5.7-alpha.4",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -237,6 +237,28 @@
 			"type": "int",
 			"name": "Desync check: ticks the next click may move",
 			"description": "How far the next click may be moved, either way, to see whether a desync tick survives (needs 'Count desync ticks'). 3 is the default. Larger values need more runs.",
+			"default": 3,
+			"min": 1,
+			"max": 12
+		},
+		"fw-ship-rule": {
+			"type": "bool",
+			"name": "Ship: allow re-flying after a moved click",
+			"description": "On (default; needs 'Which clicks move' = linked): the ship has momentum, so a moved click leaves it higher or lower than recorded. When the rest of the recording no longer works, the next inputs are re-timed by a few ticks, and the tick counts if the ship then stays alive for the time set below. It replaces 'Count desync ticks' for ship clicks. Such ticks are marked DESYNC. Analyze of ship parts needs many more runs (up to about 60 per failing tick at the default range). A result made with other settings is never reused.",
+			"default": true
+		},
+		"fw-ship-horizon": {
+			"type": "int",
+			"name": "Ship: ticks to survive after correcting",
+			"description": "How long the ship must stay alive, counted from the recorded tick of the second input after the moved click and its partner (240 ticks = 1 second). 60 is the default. Longer is stricter: it can only make a window the same or smaller.",
+			"default": 60,
+			"min": 12,
+			"max": 480
+		},
+		"fw-ship-range": {
+			"type": "int",
+			"name": "Ship: ticks a correcting input may move",
+			"description": "How far the inputs after a moved ship click may be re-timed, either way. 3 is the default. Larger values can only make a window the same or larger, and need more runs.",
 			"default": 3,
 			"min": 1,
 			"max": 12

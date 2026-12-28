@@ -80,7 +80,22 @@
 // later windows and is not looked at, so a desync tick does NOT say that the rest of the recording still works. This rule supersedes THE LEFTOVER HALF TICK: every offset is
 // first run the normal way, and the local check is the same horizon for every mode. So that clean and desync ticks are told apart, every pass of a piece of up to
 // kDesyncLabelTicks ticks is confirmed to the end of the level (unless HorizonPolicy::Screen).
+//
+// THE SHIP RULE (v0.5.6; SearchOptions::shipInputs / shipHorizon / shipRange, EngineOptions::shipRule; only with the Linked model). The ship has momentum: the button changes
+// the ACCELERATION. Moving a press together with its release gives the speed back (as far as no speed cap, floor or ceiling intervened) but leaves the ship HIGHER or LOWER than
+// recorded for good, so no fixed partner move keeps the recorded path, and neither older horizon measures the click: a run to the end with the recording unchanged reads as
+// narrow as the tightest place far later, while the desync check (survive until the input after NEXT) can end before the momentum error has shown at all and reads too wide.
+// A ship click that fails the normal run is therefore checked like a player would fly it: the inputs after it may be re-timed, and the ship must still be alive and on route
+// `shipHorizon` ticks after those corrections. With P = the partner, F1 and F2 = the next two inputs after it, k = 1 .. shipRange, the moves tried are
+//   P by tau (the hold keeps its length) with F1 and F2 moved by EVERY pair of -shipRange .. +shipRange, smallest first (equal moves shift a later pulse and give back HEIGHT,
+//   unequal ones change its length and give back SPEED)        P unmoved        P by tau - k / tau + k with F1 and F2 unmoved   (changes the hold)
+// and the offset passes when ANY of them passes. Every one is a real run of the game: speed portals, gravity flips, mini size, orbs, pads and speed caps need no formula here.
+// The horizon is the same for every move: recorded tick of F2 (F1 without one) + shipHorizon, so it is TIME and does not depend on the speed portal, a longer horizon can
+// only make a window smaller and a larger range can only make it larger. Such a pass carries
+// SampleFlag::Desync (the click works, the recording does not hold after it) and the window's note says which moves saved it. It does NOT say the level can be finished from
+// there. Only these moves are tried: an offset that needs a third later input, or a move beyond shipRange, is not counted. A click whose partner or F1 is not applied in the ship is judged by the other rules, unchanged.
 #pragma once
+#include <array>
 #include <climits>
 #include <map>
 #include <optional>
@@ -113,6 +128,9 @@ struct SearchOptions {
     std::vector<uint32_t> dashInputs;
     std::vector<uint32_t> tapPresses;  // presses (by seq) that are applied in a tap mode: each is measured alone, its release only moves along once the press would pass it
     std::vector<uint32_t> waveInputs;  // inputs (by seq) that are applied in the wave: a pair of them is moved by the wave rule (see above). Empty = the rule is off.
+    std::vector<uint32_t> shipInputs;  // inputs (by seq) that are applied in the ship (the ship rule, see above)
+    int shipHorizon = 0;               // ticks the ship must survive past its corrections; 0 = the ship rule is off
+    int shipRange = 3;                 // how far a correcting input may be moved, either way
     bool waveLocal = false;            // v0.4.8: with the wave rule, an offset that leaves only half a tick of height unpaid is judged until the next click of the player (see THE LEFTOVER HALF TICK)
     bool desync = false;               // v0.4.16: the desync rule (see above)
     int desyncRange = 3;               // how far the next input may be moved by the downstream survival check, either way
@@ -135,6 +153,8 @@ struct Query {
     int partnerTau = kPartnerSameAsTau;   // linked model: how far the PARTNER moves in this trial (the wave rule moves it by its own offset)
     bool desync = false;          // a downstream survival check: the input moves by tau, the NEXT input by nextShift. For a dash press: the dash press check, nothing else moves
     int nextShift = 0;
+    bool ship = false;            // a ship recovery check (always with `desync`): the input moves by tau, the PARTNER by nextShift, F1 by fix1 and F2 by fix2
+    int fix1 = 0, fix2 = 0;
 };
 
 // The input list of a trial in which input `index` is moved by `tau` ticks. Order = tick order; inputs on the same tick keep the baseline's order.
@@ -235,6 +255,12 @@ private:
     bool beginDashCheck(int tau);
     std::optional<Query> nextDesyncQuery();
     void acceptDesync(const Query& q, const Outcome& o);
+    // the ship rule
+    using Moves = std::array<int, 3>;                              // how far the partner, F1 and F2 move
+    struct ShipFailure { Moves m; int deathTick; };
+    std::optional<std::vector<InputEvent>> shipMoved(int tau, const Moves& m) const;   // nullopt: the order of inputs would change, or an input would leave the level
+    bool diesTheSameShip(int tau, const Moves& m) const;
+    bool beginShipCheck(int tau);
     std::optional<int> nextConfirm() const;
     bool freeNow() const;                                          // is the window found so far already a free click (SearchOptions::freeAbove)?
     void buildRepeatQueue();
@@ -258,6 +284,12 @@ private:
     std::vector<int> checkQueue_;                 // the moves of NEXT still to be tried for checkTau_
     size_t checkPos_ = 0;
     int checkTau_ = 0;
+    bool ship_ = false;                           // the ship rule applies to this input
+    size_t fix1_ = kNoInput, fix2_ = kNoInput;    // ship rule: F1 and F2
+    int shipHorizonTick_ = 0;                     // ship rule: the tick every recovery run is followed to
+    std::map<int, std::vector<ShipFailure>> shipFailures_;
+    std::map<int, Moves> shipMoves_;              // offset -> the moves of the recovery run that accepted it
+    std::vector<Moves> shipQueue_;                // the moves still to be tried for checkTau_
     bool tapPress_ = false;                       // the press is applied in a tap mode (SearchOptions::tapPresses)
     bool dash_ = false;                           // the input belongs to a dash orb click (SearchOptions::dashInputs)
     int releaseTick_ = -1;                        // dash press: the recorded tick of its release

@@ -37,6 +37,12 @@ struct Level {
     // v0.4.15: a MINI section of the wave. From this tick on the wave moves TWO units per tick while its recorded vertical speed stays +-1, as measured in the real game.
     int miniFrom = INT_MAX;
     std::vector<Wall> corridor;
+    // SHIP mode (tests of the ship rule): momentum. The button ACCELERATES the player (+shipUp per tick while held, -shipDown otherwise), the speed is capped at shipMax and
+    // the height is the integral of the speed, so moving a press together with its release gives the speed back but NOT the height. No ground; `corridor` bounds it as in
+    // the wave. A mini section (from shipMiniFrom) accelerates twice as hard; upside down (from shipFlipFrom) the acceleration points the other way. NOT the real ship.
+    bool ship = false;
+    int shipUp = 1, shipDown = 1, shipMax = 12;
+    int shipMiniFrom = INT_MAX, shipFlipFrom = INT_MAX;
     std::vector<std::pair<int, float>> warps;   // v0.5.2: {tick, time warp from that tick on}, in tick order
     float warpAt(int t) const { float w = 1.f; for (const auto& s : warps) if (t >= s.first) w = s.second; return w; }
     // The mode the player is in at the start (0 cube, 1 ship, 2 ufo, 3 ball, 4 wave, 5 robot, 6 spider, 7 swing). The toy's physics is the same in every mode (the
@@ -210,6 +216,17 @@ private:
     }
 
     void step(int t, State& s, Route& route, bool& dead, bool& end) const {
+        if (lvl.ship) {
+            int a = s.held ? lvl.shipUp : -lvl.shipDown;
+            if (t >= lvl.shipMiniFrom) a *= 2;
+            if (t >= lvl.shipFlipFrom) a = -a;
+            s.vy = std::clamp(s.vy + a, -lvl.shipMax, lvl.shipMax);
+            s.y += s.vy;
+            const int x = t + 1;
+            if (x >= 0 && size_t(x) < lvl.corridor.size() && (s.y < lvl.corridor[size_t(x)].lo || s.y > lvl.corridor[size_t(x)].hi)) dead = true;
+            if (x >= lvl.endX) end = true;
+            return;
+        }
         if (lvl.wave) {
             if (lvl.waveFloor && s.y <= 0 && !s.held) { s.vy = 0; s.y = 0; }      // sliding along the floor: flat
             else { s.vy = s.held ? 1 : -1; s.y += s.vy * (t >= lvl.miniFrom ? 2 : 1); }

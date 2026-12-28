@@ -3,6 +3,9 @@
 Target: **Geometry Dash 2.2091**, **Geode SDK 6.2.0** (as `mod.json` requires; Geode CLI 4.0.0 or newer). Language: C++23.
 Concept and specification: the owner. Specification review and this implementation: Claude.
 
+## Ship windows (0.5.7-alpha.4)
+**Not run in Geometry Dash.** Ship clicks have their own rule, because momentum makes the older ones read too wide or too narrow. The rule set, settings and limits are in `docs/SHIP_RULES.md`.
+
 ## What changed in 0.5.5 (Cumulative Difficulty %)
 **Not run in Geometry Dash.** The bottom left of the screen shows how much of the level's total difficulty is behind you (every measured window W weighs 1 / W^1.5, windows above 24 weigh nothing), above the precision number. It shows in a Replay, and in normal play when the open (or loaded) recording is of this level and has a current analysis. Details, export fields and settings: `changelog.md`, "0.5.5".
 

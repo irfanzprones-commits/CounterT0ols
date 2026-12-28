@@ -151,6 +151,8 @@ struct OptionsSnapshot {          // every setting that can change a result
     bool waveSize = false;        // the wave rule includes the wave's size (mini) in the ratio of two turns (v0.4.15). Files of format 1 to 5 were made without it.
     bool desyncRule = false;      // the desync rule (v0.4.16, Search.hpp). Files of format 1 to 6 were made without it.
     int desyncRange = 0;          // how far the downstream survival check moved the next input; 0 with the rule off
+    bool shipRule = false;        // the ship rule (v0.5.6, Search.hpp). Files of format 1 to 8 were made without it.
+    int shipHorizon = 0, shipRange = 0;   // its survival time and correction range; 0 with the rule off
     int baselineReplays = 2, canaryEvery = 40;
     bool pruneDead = true, requireRealPlayback = false;
     uint64_t maxTrials = 0;

@@ -41,6 +41,11 @@ struct EngineOptions {
     // and marked as a desync tick. It takes the place of waveLocal. Needs no mode; with a simulator that reports it, the release of a tap is skipped as a downstream input.
     bool desyncRule = false;
     int desyncRange = 3;             // 1 .. 12: how far the check may move the next input, either way
+    // v0.5.6 (THE SHIP RULE in Search.hpp; only with the Linked model and a simulator that reports the mode): a ship click that fails the normal run may be saved by
+    // re-timing the inputs after it, and must then survive `shipHorizon` ticks. It takes the place of the desync check for those clicks.
+    bool shipRule = false;
+    int shipHorizon = 60;            // 12 .. 480 ticks (240 = one second)
+    int shipRange = 3;               // 1 .. 12: how far a correcting input may be moved, either way
     // v0.4.7. The REPEAT phase runs both samples of every edge once more to catch a game that answers the same trial differently. The baseline gate already replays the unchanged
     // macro `baseline.replays` times and the canaries re-run it between inputs, so for a level WITHOUT random triggers a repeat of a trial only repeats what the engine does by
     // construction. With this on, `search.repeats` is set to 0 when the level has no random trigger (the result's options say repeats = 0, so nobody reads it as checked).
