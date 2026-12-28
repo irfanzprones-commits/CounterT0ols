@@ -460,7 +460,7 @@
 		"ring-style": {
 			"type": "string",
 			"name": "Ring look",
-			"description": "tinted (default): the ring of the resources folder (dark outline, bright band, dark inner outline) with its band in a colour that blends smoothly with the length of the window. blue: the blue ring exactly as it is in resources/ring-button.png, for every window.",
+			"description": "tinted (default): the ring of the resources folder (dark outline, bright band, dark inner outline) with its band in the same colour as the counter line on the left that counts the click. blue: the blue ring exactly as it is in resources/ring-button.png, for every window.",
 			"default": "tinted",
 			"one-of": [
 				"tinted",
