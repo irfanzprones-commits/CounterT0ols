@@ -372,7 +372,8 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     m_pl = pl;
 
     Ring r;
-    r.colour = ring.known ? gdfwr::windowColor(ring.width) : 0x888888;   // the sprite and the numbers use it
+    // the same colour as the counter line that counts this action (the "<1" line under one tick); the sprite and the numbers use it
+    r.colour = !ring.known ? 0x888888 : gdfwr::belowOneTick(ring.width) ? gdfwr::kBelowOneColor : gdfwr::replayBucketColor(ring.bucket);
     std::string txt = gdfwr::ringLabel(ring);
     r.level = where;
     r.follow = mod->getSettingValue<bool>("ring-follow-level");
@@ -399,8 +400,8 @@ void ReplayHud::placeRing(Ring& r) {
     r.node->setPosition(this->convertToNodeSpace(m_pl->m_objectLayer->convertToWorldSpace(r.level)));
 }
 // v0.3.6: the ring is the PICTURE of the ring (the one of resources/ring-button.png: dark outline, bright band, dark inner outline, light middle), not a thin
-// circle. "ring-style" = tinted (default): resources/ring-tint.png, the same ring with a neutral band, tinted with windowColor() of the window (a blend, not the colours of the
-// counters on the left); blue: ring-button.png as it is. If the picture cannot be loaded a circle of the same shape is drawn instead, so a ring is never invisible.
+// circle. "ring-style" = tinted (default): resources/ring-tint.png, the same ring with a neutral band, tinted with the colour of its counter line on the left;
+// blue: ring-button.png as it is. If the picture cannot be loaded a circle of the same shape is drawn instead, so a ring is never invisible.
 void ReplayHud::makeRingGraphic(Ring& r) {
     bool blue = Mod::get()->getSettingValue<std::string>("ring-style") == "blue";
     // Through std::string, one literal per branch, so it compiles whatever type "_spr" returns (two literals of different lengths may not share one type).
