@@ -23,6 +23,12 @@ std::pair<std::string, std::string> timeWarpText(double frames);
 inline bool belowOneTick(double ticks) { return ticks < 1.0 - 1e-6; }
 inline constexpr uint32_t kBelowOneColor = 0x820000;   // {130, 0, 0}
 
+// v0.5.9-alpha.2: a counter that goes up glows. The number turns almost white and returns to the colour of its line while the halo behind it fades.
+inline constexpr float kCounterGlowFade = 1.0f;    // seconds
+inline constexpr float kCounterGlowWhite = 0.9f;   // how far to white at full strength (the reference keeps a trace of the line's colour)
+// The colour of the number (0xRRGGBB) at `strength` 1 (just counted) ... 0 (the plain colour of the line).
+uint32_t counterGlowColor(uint32_t colour, float strength);
+
 // v0.5.8, THE SPAM RULE. In a spam part the measured window of one input depends on how long that one swing was held (about "room in the corridor minus the
 // swing"), so the same spam reads 4 on one input and 8 on the next. The rule gives every input of a spam section ONE number: the median of the section.
 // It only re-labels the replay rings (and so the counters, sounds, precision and Difficulty %). The measurement and its exports keep every input's own window.

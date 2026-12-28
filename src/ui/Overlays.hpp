@@ -72,7 +72,19 @@ private:
         float shown = -1.f;   // the opacity it was last drawn with
     };
     void refreshText();
-    void layoutLine(int i);   // v0.4.4: puts the counter i (chip, dot, text) in place; the chip is as wide as its text
+    // v0.5.9-alpha.2: one counter line is its label ("9-12:") and its number as two texts, so that the number alone can light up when it goes up.
+    struct Counter {
+        cocos2d::CCLabelBMFont* name = nullptr;
+        cocos2d::CCLabelBMFont* number = nullptr;
+        cocos2d::CCSprite* glow = nullptr;   // the halo behind the number; null when the picture could not be loaded (the number still lights up)
+        uint32_t colour = 0;
+        float age = -1.f;                    // seconds since the number went up; below 0: not glowing
+    };
+    Counter makeCounter(uint32_t colour);
+    void setCounter(Counter& c, int row, char const* label, int count);
+    void flash(Counter& c);
+    void paintCounter(Counter& c, float strength);
+    void showCounter(Counter& c, bool shown);
     void placeRing(Ring& r);
     void makeRingGraphic(Ring& r);
     void paintRing(Ring& r, float opacity);
@@ -82,14 +94,14 @@ private:
     cocos2d::CCLabelBMFont* m_msLine = nullptr;
     cocos2d::CCLabelBMFont* m_hzLine = nullptr;
     float m_warpAge = -1.f;   // seconds since the text appeared; below 0: not shown
-    std::array<cocos2d::CCLabelBMFont*, gdfwr::kReplayBucketCount> m_lines{};
+    std::array<Counter, gdfwr::kReplayBucketCount> m_lines{};
     std::array<int, gdfwr::kReplayBucketCount> m_count{};
     std::vector<Ring> m_rings;
     float m_hold = gdfwr::kRingHoldDefault, m_fade = gdfwr::kRingFadeDefault;
     void refreshLine(int i);         // one counter line
     void refreshPrecision();
     void refreshBelowOne();          // the "<1" line under the counters, shown only while its count is above 0
-    cocos2d::CCLabelBMFont* m_belowOneLine = nullptr;
+    Counter m_belowOneLine;
     int m_belowOne = 0;
     gdfwr::PrecisionMeter m_meter;   // the continuous widths (ticks) of the counted actions
     bool m_precisionDirty = false;   // computed once per frame in update(), not once per action

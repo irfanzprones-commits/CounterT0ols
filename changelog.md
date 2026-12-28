@@ -1,3 +1,8 @@
+# 0.5.9-alpha.2 - counter glow
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **Glow.** When a Replay counter goes up, its number turns almost white with a soft halo, and fades back to the line's colour in 1 s. Every counter line has it, "<1" too. The label ("9-12:") does not change.
+- **No new Analyze needed.** Display only.
+
 # 0.5.9-alpha.1 - no-render analysis, screen cover, mute, Safe Mode
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs; hook signatures read from geode-sdk/bindings 2.2091).
 - **No-Render Analysis Mode** (`fw-hide-world`, renamed). Every layer of the level is hidden during Analyze / Verify, not only the object layer; particle systems stop updating. `updateVisibility` is left alone, so its CPU cost stays.

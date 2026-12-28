@@ -456,6 +456,13 @@ TEST(replay_buckets_and_precision) {
     CHECK(std::abs(ringOpacity(2.f, 1.f, 2.f) - 0.5f) < 1e-6f); CHECK(ringOpacity(3.f, 1.f, 2.f) == 0.f); CHECK(ringOpacity(99.f, 1.f, 2.f) == 0.f);
     CHECK(ringOpacity(1.5f, 1.f, 0.f) == 0.f);
     { bool mono = true; for (float t = 0.f; t < 3.5f; t += 0.01f) mono = mono && ringOpacity(t, 1.f, 2.f) >= ringOpacity(t + 0.01f, 1.f, 2.f); CHECK(mono); }
+    // v0.5.9-alpha.2: the counter glow lasts one second; the number goes from almost white back to the colour of its line
+    CHECK_EQ(kCounterGlowFade, 1.f);
+    CHECK(std::abs(ringOpacity(0.5f, 0.f, kCounterGlowFade) - 0.5f) < 1e-6f); CHECK(ringOpacity(1.f, 0.f, kCounterGlowFade) == 0.f);
+    CHECK_EQ(counterGlowColor(0xFD4E58, 0.f), uint32_t(0xFD4E58));
+    CHECK_EQ(counterGlowColor(0x000000, 1.f), uint32_t(0xE6E6E6));
+    CHECK_EQ(counterGlowColor(0xFFFFFF, 0.5f), uint32_t(0xFFFFFF));
+    CHECK_EQ(counterGlowColor(0x820000, -1.f), uint32_t(0x820000)); CHECK_EQ(counterGlowColor(0x000000, 2.f), uint32_t(0xE6E6E6));
     // v0.3.1: measured rings are counted/drawn/heard, unknown rings are grey+silent, and insensitive releases vanish.
     { ReplayRing r; auto look = ringLook(r); CHECK(!look.counted && look.visible && !look.sound);
       r.insensitive = true; look = ringLook(r); CHECK(!look.counted && !look.visible && !look.sound);

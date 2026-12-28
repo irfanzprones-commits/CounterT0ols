@@ -32,6 +32,16 @@ uint32_t replayBucketColor(ReplayBucket b) {
     return c[int(b)];
 }
 
+uint32_t counterGlowColor(uint32_t colour, float strength) {
+    const float t = std::clamp(strength, 0.f, 1.f) * kCounterGlowWhite;
+    uint32_t out = 0;
+    for (int shift : {16, 8, 0}) {
+        const float v = float(colour >> shift & 255);
+        out |= uint32_t(v + (255.f - v) * t + 0.5f) << shift;
+    }
+    return out;
+}
+
 std::pair<std::string, std::string> timeWarpText(double frames) {
     if (!(frames > 0.0)) return {};
     char ms[32], hz[32];

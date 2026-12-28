@@ -24,6 +24,9 @@ namespace {
 // label over the precision number. The scale is that of the heading font.
 constexpr float kHudScale = 0.775f, kHudLeft = 0.0156f, kRowTop = 0.9716f, kRowPitch = 0.06845f, kDifficultyY = 0.119f, kPrecisionY = 0.0496f;
 constexpr float kWarpFade = 1.0f;   // seconds in which the ms / Hz text fades out
+// v0.5.9-alpha.2: the glow of a counter that went up. Sizes are in line heights of the counter text, measured from the owner's screenshot: the halo is
+// two lines across, and its centre is a little under the middle of the line, where the middle of the digits is.
+constexpr float kGlowDiameter = 2.0f, kGlowDrop = 0.073f;
 CCPoint hudRow(int row) {
     const float h = CCDirector::get()->getWinSize().height;
     return CCPoint(h * kHudLeft, h * (kRowTop - kRowPitch * float(row)));
@@ -278,15 +281,9 @@ bool ReplayHud::init(int levelTicks) {
     if (!CCNode::init()) return false;
     m_levelTicks = levelTicks;
     auto win = CCDirector::get()->getWinSize();
-    for (int i = 0; i < gdfwr::kReplayBucketCount; i++) {  // 25+ on top ... 1 at the bottom (9.4, v2: nine buckets)
-        auto l = label("", kHudScale, {0.f, 0.5f});   // v0.5.5: the text alone, "25+: 0" in the colour of the bucket
-        l->setColor(rgb(gdfwr::replayBucketColor(gdfwr::ReplayBucket(i))));
-        this->addChild(l, 2);
-        m_lines[size_t(i)] = l;
-    }
-    m_belowOneLine = label("", kHudScale, {0.f, 0.5f});
-    m_belowOneLine->setColor(rgb(gdfwr::kBelowOneColor));
-    this->addChild(m_belowOneLine, 2);
+    for (int i = 0; i < gdfwr::kReplayBucketCount; i++)   // 25+ on top ... 1 at the bottom (9.4, v2: nine buckets)
+        m_lines[size_t(i)] = this->makeCounter(gdfwr::replayBucketColor(gdfwr::ReplayBucket(i)));
+    m_belowOneLine = this->makeCounter(gdfwr::kBelowOneColor);
     for (auto* line : {&m_msLine, &m_hzLine}) {   // v0.5.7: real time of the last ring's window, under the counters
         *line = label("", kHudScale, {0.f, 0.5f});
         (*line)->setVisible(false);
@@ -306,19 +303,72 @@ void ReplayHud::refreshText() {
     this->refreshBelowOne();
     this->refreshPrecision();
 }
-void ReplayHud::refreshLine(int i) {
-    char b[48];
-    std::snprintf(b, sizeof b, "%s: %d", gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
-    m_lines[size_t(i)]->setString(b);
-    this->layoutLine(i);
+// v0.5.5: the text alone, "25+: 0" in the colour of the bucket.
+ReplayHud::Counter ReplayHud::makeCounter(uint32_t colour) {
+    Counter c;
+    c.colour = colour;
+    for (auto* text : {&c.name, &c.number}) {
+        *text = label("", kHudScale, {0.f, 0.5f});
+        (*text)->setColor(rgb(colour));
+        this->addChild(*text, 2);
+    }
+    std::string const path("counter-glow.png"_spr);
+    c.glow = CCSprite::create(path.c_str());
+    if (c.glow) {
+        c.glow->setVisible(false);
+        this->addChild(c.glow, 1);   // over the rings, behind every HUD text: the halo never washes out another line
+    }
+    return c;
+}
+// The number stands where it would stand in the single text "label: count" (same spacing in any font).
+void ReplayHud::setCounter(Counter& c, int row, char const* label, int count) {
+    char whole[48], name[40], number[16];
+    std::snprintf(name, sizeof name, "%s:", label);
+    std::snprintf(number, sizeof number, "%d", count);
+    std::snprintf(whole, sizeof whole, "%s %s", name, number);
+    c.name->setString(whole);
+    const float wholeW = c.name->getContentSize().width;
+    c.name->setString(name);
+    c.number->setString(number);
+    const float numberW = c.number->getContentSize().width, lineH = c.number->getContentSize().height * kHudScale;
+    const CCPoint at = hudRow(row);
+    const float x = at.x + (wholeW - numberW) * kHudScale;
+    c.name->setPosition(at);
+    c.number->setPosition({x, at.y});
+    if (!c.glow) return;
+    const float textureW = c.glow->getContentSize().width;
+    if (textureW <= 0.f) return;
+    // round around one digit; a number with more digits makes it wider by the extra digits
+    const float diameter = lineH * kGlowDiameter;
+    const float extra = std::max(0.f, numberW * kHudScale * (1.f - 1.f / float(std::strlen(number))));
+    c.glow->setScaleX((diameter + extra) / textureW);
+    c.glow->setScaleY(diameter / textureW);
+    c.glow->setPosition({x + numberW * kHudScale * 0.5f, at.y - lineH * kGlowDrop});
+}
+// Full strength at once; an action that is counted on the same line again starts the second again.
+void ReplayHud::flash(Counter& c) {
+    c.age = 0.f;
+    this->paintCounter(c, 1.f);
+}
+// strength 1 = a white number with the halo behind it, 0 = the plain number in the colour of its line.
+void ReplayHud::paintCounter(Counter& c, float strength) {
+    c.number->setColor(rgb(gdfwr::counterGlowColor(c.colour, strength)));
+    if (!c.glow) return;
+    c.glow->setOpacity(uint8_t(std::clamp(strength, 0.f, 1.f) * 255.f));
+    c.glow->setVisible(strength > 0.f && c.number->isVisible());
+}
+void ReplayHud::showCounter(Counter& c, bool shown) {
+    c.name->setVisible(shown);
+    c.number->setVisible(shown);
+    if (!shown && c.glow) c.glow->setVisible(false);
+}
+void ReplayHud::refreshLine(int i) {   // from the top down, one row each
+    this->setCounter(m_lines[size_t(i)], i, gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
 }
 void ReplayHud::refreshBelowOne() {
-    char b[48];
-    std::snprintf(b, sizeof b, "<1: %d", m_belowOne);
-    m_belowOneLine->setString(b);
-    m_belowOneLine->setVisible(m_belowOne > 0);
     // the row after "1"; the ms / Hz text moves down one row while it is there
-    m_belowOneLine->setPosition(hudRow(gdfwr::kReplayBucketCount));
+    this->setCounter(m_belowOneLine, gdfwr::kReplayBucketCount, "<1", m_belowOne);
+    this->showCounter(m_belowOneLine, m_belowOne > 0);
     this->layoutWarp();
 }
 void ReplayHud::layoutWarp() {
@@ -346,11 +396,6 @@ void ReplayHud::refreshPrecision() {
     // v0.5.5: the number alone. It is "Raw Precision (24h) in sigma/s"; PROVISIONAL model (Appendix A item 5), not confirmed yet.
     m_precision->setString(gdfwr::formatPrecision(m_meter.value(m_levelTicks)).c_str());
 }
-// From the top down, one row each.
-void ReplayHud::layoutLine(int i) {
-    m_lines[size_t(i)]->setPosition(hudRow(i));
-}
-
 void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint where) {
     auto look = gdfwr::ringLook(ring);
     if (look.counted) {
@@ -358,9 +403,11 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
         if (gdfwr::belowOneTick(ring.width)) {   // counted here instead of on the "1" line
             m_belowOne++;
             this->refreshBelowOne();
+            this->flash(m_belowOneLine);
         } else {
             m_count[size_t(ring.bucket)]++;
             this->refreshLine(int(ring.bucket));   // only this line changed
+            this->flash(m_lines[size_t(ring.bucket)]);
         }
         m_precisionDirty = true;
     }
@@ -456,6 +503,9 @@ void ReplayHud::resetAll() {
     m_count.fill(0);
     m_belowOne = 0;
     m_meter.clear();
+    for (auto& c : m_lines) { c.age = -1.f; this->paintCounter(c, 0.f); }
+    m_belowOneLine.age = -1.f;
+    this->paintCounter(m_belowOneLine, 0.f);
     this->refreshText();
 }
 // No growing, no sudden end: full strength at once, a steady hold, then a slow fade (ringOpacity in core/Metrics).
@@ -477,6 +527,15 @@ void ReplayHud::update(float dt) {
         this->paintWarp(a);
         if (a <= 0.f) m_warpAge = -1.f;
     }
+    auto fadeGlow = [&](Counter& c) {
+        if (c.age < 0.f) return;
+        c.age += dt;
+        const float strength = gdfwr::ringOpacity(c.age, 0.f, gdfwr::kCounterGlowFade);
+        this->paintCounter(c, strength);
+        if (strength <= 0.f) c.age = -1.f;
+    };
+    for (auto& c : m_lines) fadeGlow(c);
+    fadeGlow(m_belowOneLine);
     for (auto& r : m_rings) {
         r.age += dt;
         if (r.follow) this->placeRing(r);

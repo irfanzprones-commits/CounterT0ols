@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.9-alpha.1",
+	"version": "v0.5.9-alpha.2",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -12,6 +12,7 @@
 		"sprites": [
 			"resources/ring-button.png",
 			"resources/ring-tint.png",
+			"resources/counter-glow.png",
 			"resources/hud_panel.png",
 			"resources/hud_panel_small.png",
 			"resources/hud_inset.png",
