@@ -1,3 +1,12 @@
+# 0.5.9-alpha.3 - restart check, live progress
+**Not run in Geometry Dash** (Geode-free suites, including a fake game that reproduces the fault; glue syntax check against stubs).
+- **The report.** "Silent clubstep 2", Use Practice Mode on: after 330 runs the analysis stopped with "state-hash at tick 1 ... x 1.2983 ... against x 393.5758" (DESYNC_DURING_ANALYSIS). The progress window also seemed to freeze, among others while looking for dead clicks.
+- **What the files show.** The state at tick 0 was equal and one step later the player was 392 units further on: a restart of the level did not give it back clean. 308 runs had started from a checkpoint before. What the game keeps across the restart is not known.
+- **Restart check.** Every run is now compared with the baseline over its first 8 ticks (never past the first input it changes). A run that differs is restarted, up to 3 times, the last time with one step in between; if it still differs it is thrown away. The result says how many runs this happened to.
+- **Old results.** A result that used checkpoints and stopped with DESYNC_DURING_ANALYSIS is no longer continued: its windows may have been measured from a wrong start.
+- **Live progress.** While one run is in flight the progress window says which (re-checking the baseline, placing or checking checkpoints, proving dead clicks, ...) and its tick. The run counters only move when a run ends, and one run to the end of this level took many seconds.
+- **Limits.** A difference that first shows after tick 8 of a run is still only found by the baseline re-check. Analyses are not faster.
+
 # 0.5.9-alpha.2 - counter glow
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **Glow.** When a Replay counter goes up, its number turns almost white with a soft halo, and fades back to the line's colour in 1 s. Every counter line has it, "<1" too. The label ("9-12:") does not change.

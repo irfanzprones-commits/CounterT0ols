@@ -2,6 +2,7 @@
 // It proves OUR logic: when inputs are applied, at which moment the state is sampled, how a trial ends, how a run is cut into time slices and
 // abandoned, what the route and the physics hash report, and that the engine can measure a window through it.
 // It does NOT prove anything about Geometry Dash: the fake game is ours too. Build + run: sh tests/fw_adapter.sh
+#include <set>
 #include <Geode/Geode.hpp>
 
 #include <climits>
@@ -101,6 +102,7 @@ struct FakeGame : PlayLayer {
         m_attempts++; level.m_attempts = level.m_attempts.value() + 1; labelShows = m_attempts;   // v0.4.6: the game counts an attempt for EVERY restart
 #endif
         x = 0; tick = 0; lastPress = -1000; activeX = 0; listRebuilt = false;
+        staleX = loadedX; if (!leakForever && !leakUntilStep) loadedX = -1.f;
         icon.m_actionElapsed = 0; icon.m_runningActions = 0; spinShipTick = -1;
         m_damageVerified = false;                           // v0.4.5: the real game starts every run unverified
         m_gameState.m_levelTime = 0;
@@ -119,6 +121,11 @@ struct FakeGame : PlayLayer {
     long loads = 0;
     float restoreError = 0.f;            // how wrong a loaded checkpoint is about the height of the player
     int dieInPracticeAtTick = -1;        // a level in which the macro only survives outside Practice Mode
+    // v0.5.9-alpha.3 (report on "Silent clubstep 2"): after a checkpoint was loaded, the next restart from the start looks clean (x = 0) but its FIRST step puts the player
+    // back where the checkpoint had it (x 1.3 against 393.6 at tick 1 in the report). leakUntilStep: restarts alone do not end it, only a physics step uses it up.
+    // leakForever: nothing ends it.
+    bool leakAfterLoad = false, leakUntilStep = false, leakForever = false;
+    float loadedX = -1.f, staleX = -1.f;
     CheckpointObject* createCheckpoint() override {
         auto c = std::make_unique<FakeCheckpoint>();
         c->x = x; c->y = p1.getPositionY(); c->activeX = activeX; c->tick = tick; c->lastPress = lastPress;
@@ -133,6 +140,7 @@ struct FakeGame : PlayLayer {
         auto* c = static_cast<FakeCheckpoint*>(m_checkpointArray->lastObject());
         resetLevelFromStart();
         loads++;
+        staleX = -1.f; if (leakAfterLoad) loadedX = c->x;
         x = c->x; tick = c->tick; lastPress = c->lastPress; activeX = c->activeX; m_started = c->started;
         m_gameState = c->m_gameState;
         p1.setPositionX(x); p1.setPositionY(c->y + restoreError); p1.m_isShip = c->ship; p1.m_isUpsideDown = c->flip;
@@ -167,6 +175,7 @@ struct FakeGame : PlayLayer {
             bool ok = lastPress >= o.lo && lastPress <= o.hi;
             if (!ok) return die();
         }
+        if (staleX >= 0.f) { x = staleX; staleX = -1.f; if (!leakForever) loadedX = -1.f; }
         x += 1; tick++; stepsRun++;
         if (tick == shipAtTick) p1.m_isShip = true;
         if (framePortalX >= 0.f && activeX >= framePortalX) p1.m_isShip = true;   // v0.4.9: seen by the bookkeeping of an earlier update() call
@@ -2083,6 +2092,144 @@ static void testARunFromASnapshotIsTheSameAsTheRunFromTheStart() {
     CHECK(run(r.sim, in, b, 4).end == F::Termination::Invalid);
 }
 
+// v0.5.9-alpha.3. A restart that leaves something of a loaded checkpoint behind: every run looks at its first ticks, restarts again when they are not the baseline's, and
+// the windows are those of a game without the fault. Before this the canary found it up to 40 runs later and stopped the whole analysis (DESYNC_DURING_ANALYSIS).
+static void testARestartThatKeepsSomethingOfACheckpointIsDoneAgain() {
+    auto& S = G::State::get();
+    geode::Mod::stubBools()["probe-enabled"] = false;
+    auto file = jobFile(1100);
+    for (auto a : std::vector<std::array<int, 2>>{{600, 1}, {610, 0}, {800, 1}, {810, 0}}) {
+        Event e; e.seq = uint32_t(file.macro.events.size()); e.tick = e.editedTick = a[0]; e.player = 0;
+        e.type = a[1] ? EventType::Press : EventType::Release; e.source = "keyboard";
+        file.macro.events.push_back(e);
+    }
+    file.macro.macroHash = computeMacroHash(file.macro);
+    struct Result { std::vector<F::WindowRecord> records; std::vector<std::string> notes; long loads = 0; bool complete = false, nothing = false; std::string abort, message; };
+    enum Kind { Clean, Once, UntilStep, Forever };
+    std::optional<F::ResultStore> earlier, kept;   // the file of an earlier run that the next Analyze is given, and what the last one saved
+    int resumed = 0;
+    auto analyze = [&](Kind kind) {
+        geode::Mod::stubBools()["use-practice-mode"] = true;
+        FakeGame game;
+        game.obstacles = {{700, 597, 603}, {900, 797, 803}};
+        game.leakAfterLoad = kind != Clean;
+        game.leakUntilStep = kind == UntilStep;
+        game.leakForever = kind == Forever;
+        S.sim.begin(); S.stepMode = G::StepMode::Direct; S.cfg = {}; S.cfgBase = {};
+        G::FwSettings st = G::readFwSettings();
+        st.minSliceMs = 1000.0;
+        st.tracePlayback = false;
+        st.engine.baseline.requireRealPlayback = false;
+        st.engine.canaryEvery = 3;
+        Result out;
+        {
+            auto given = file;
+            given.fw = earlier;
+            G::FwAnalysisJob job(&game, given, st);
+            resumed = job.windowsResumed();
+            pumpJob(job);
+            CHECK(job.finished());
+            out.nothing = job.nothingMeasured();
+            out.message = job.message();
+            job.releaseGame(true);
+            if (!out.nothing) {
+                const auto saved = job.takeFile();
+                kept = saved.fw;
+                if (saved.fw) { out.records = saved.fw->records; out.notes = saved.fw->notes; out.complete = saved.fw->complete; out.abort = saved.fw->abortCode; }
+            }
+        }
+        out.loads = game.loads;
+        S.sim.end();
+        return out;
+    };
+    auto says = [](std::vector<std::string> const& lines, char const* what) {
+        for (auto const& l : lines) if (l.find(what) != std::string::npos) return true;
+        return false;
+    };
+    const Result clean = analyze(Clean);
+    CHECK(clean.complete && clean.loads > 0 && !says(clean.notes, "restarted again"));
+    auto same = [](F::WindowRecord const& a, F::WindowRecord const& b) {
+        return a.status == b.status && a.effective == b.effective && a.raw == b.raw;
+    };
+    for (const Kind kind : {Once, UntilStep}) {
+        const Result leak = analyze(kind);
+        CHECK(leak.complete);
+        CHECK_EQ(leak.abort, std::string());
+        CHECK(leak.loads > 0);
+        CHECK(says(leak.notes, "restarted again"));
+        CHECK_EQ(leak.records.size(), clean.records.size());
+        for (size_t i = 0; i < leak.records.size() && i < clean.records.size(); i++) CHECK(same(leak.records[i], clean.records[i]));
+    }
+    // an earlier run that was stopped is continued, but not one that used checkpoints and then stopped because the replay changed: its windows may be from a wrong start
+    for (const bool desync : {false, true}) {
+        analyze(Clean);
+        earlier = kept;
+        CHECK(earlier && earlier->header.snapshotTier == "practice-checkpoint");
+        if (!earlier) break;
+        earlier->complete = false;
+        earlier->abortCode = desync ? "DESYNC_DURING_ANALYSIS" : "CANCELLED";
+        analyze(Clean);
+        CHECK(desync ? resumed == 0 : resumed > 0);
+        earlier.reset();
+    }
+    // a game that never comes back clean: no window is taken from a wrong start, and it says why
+    const Result broken = analyze(Forever);
+    CHECK(!broken.complete);
+    for (auto const& w : broken.records)
+        if (w.status == F::Status::Exact || w.status == F::Status::AtLeast)
+            CHECK(std::any_of(clean.records.begin(), clean.records.end(), [&](auto const& c) { return c.input == w.input && same(c, w); }));
+    CHECK(broken.message.find("restart cleanly") != std::string::npos);
+    geode::Mod::stubBools()["use-practice-mode"] = false;
+    geode::Mod::stubBools()["probe-enabled"] = true;
+}
+
+// v0.5.9-alpha.3: between two frames the progress text says where the run in flight is, so that a long run does not look like a freeze.
+static void testTheStatusTextMovesInsideALongRun() {
+    auto& S = G::State::get();
+    geode::Mod::stubBools()["probe-enabled"] = false;
+    geode::Mod::stubBools()["use-practice-mode"] = true;
+    auto file = jobFile(3000);
+    for (auto a : std::vector<std::array<int, 2>>{{600, 1}, {610, 0}, {800, 1}, {810, 0}}) {
+        Event e; e.seq = uint32_t(file.macro.events.size()); e.tick = e.editedTick = a[0]; e.player = 0;
+        e.type = a[1] ? EventType::Press : EventType::Release; e.source = "keyboard";
+        file.macro.events.push_back(e);
+    }
+    file.macro.macroHash = computeMacroHash(file.macro);
+    FakeGame game;
+    game.portalX = 3000.f;
+    game.portal.setPositionX(game.portalX);
+    S.sim.begin(); S.stepMode = G::StepMode::Direct; S.cfg = {}; S.cfgBase = {};
+    G::FwSettings st = G::readFwSettings();
+    st.minSliceMs = 0.0;
+    st.tracePlayback = false;
+    st.engine.baseline.requireRealPlayback = false;
+    st.engine.canaryEvery = 3;
+    std::set<std::string> seen;
+    int framesInsideARun = 0;
+    {
+        G::FwAnalysisJob job(&game, file, st);
+        for (int i = 0; i < 2000000 && !job.pump(0.0); i++) {
+            const std::string s = job.statusText();
+            const auto at = s.find(": tick ");
+            if (at == std::string::npos) continue;
+            framesInsideARun++;
+            const auto from = s.rfind('\n', at) + 1;
+            seen.insert(s.substr(from, at - from));
+        }
+        CHECK(job.finished() && !job.nothingMeasured());
+        job.releaseGame(true);
+    }
+    CHECK(framesInsideARun > 100);
+    for (char const* what : {"run from 0%", "placing the checkpoints", "checking a checkpoint", "re-checking the baseline"}) {
+        const bool said = seen.count(what) > 0;
+        if (!said) std::printf("  not seen: %s\n", what);
+        CHECK(said);
+    }
+    S.sim.end();
+    geode::Mod::stubBools()["use-practice-mode"] = false;
+    geode::Mod::stubBools()["probe-enabled"] = true;
+}
+
 static void testTheJobStartsFromThePersonsCheckpointAndPutsItBack() {
     auto& S = G::State::get();
     auto dir = scratchDir("gdfwr_practice_job_test");
@@ -2438,6 +2585,8 @@ int main() {
     testTheRealRecorderTakesASecondWindowAroundOneTick();
     testASavePointKeepsTheFinishedWindowsAfterOneMorePump();
     testTheJobRunsTheGridTestFromItsSettings();
+    testARestartThatKeepsSomethingOfACheckpointIsDoneAgain();
+    testTheStatusTextMovesInsideALongRun();
     testTheAntiCheatCheckIsMarkedAsPassedAndNoHazardStaysHidden();
     testTheAntiCheatKnobIsReadFromTheSettingAndNamedInTheSetUp();
     testForeignButtonChangesAreDroppedWhileTheGameIsOurs();
