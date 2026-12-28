@@ -7,6 +7,7 @@
 #include "Hidden.hpp"
 #include "Overlay.hpp"
 #include "Probe.hpp"
+#include "SafeMode.hpp"
 #include "core/FileIO.hpp"
 #include "core/FwView.hpp"   // realTimeLevelTicks
 #include "ui/Overlays.hpp"
@@ -17,6 +18,7 @@ namespace gdfwr::game {
 
 // ---------------------------------------------------------------------------------------------------
 GameLock::GameLock(PlayLayer* pl) : m_pl(pl) {
+    safeArm(pl);   // v0.5.9: Safe Mode, before anything runs
     auto* sch = CCDirector::get()->getScheduler();
     // The pause menu (the panel is opened from it) must be closed: a game that is paused is not a game that runs. It comes back
     // when the job is over (release).
@@ -56,6 +58,7 @@ void GameLock::release(bool resetLevel) {
         m_pl->removeAllCheckpoints();
         resetLevelNoAttempt(m_pl, true);      // v0.4.6: the restart that shows the level again is not an attempt either (the level's "Attempt N" text reads N as before)
         if (m_pl->m_isPracticeMode != m_prevPractice) m_pl->togglePracticeMode(m_prevPractice);
+        safeDisarm();   // v0.5.9: the level was restarted from the start: the next attempt is the player's own. (Without a restart the mark stays.)
     }
     S.sim.end();
     S.cfg = SilentCfg{};          // v0.3.7: the silent set-up never outlives the job that chose it
@@ -93,6 +96,7 @@ bool startReplay(PlayLayer* pl, std::string& err) {
     pl->resetLevelFromStart();
     dropReplayHud();         // v0.4.8: whatever the restart left or the old playback still had on screen goes now (the reset hook only sees a playback that is active)
     S.replay.active = true;  // set AFTER the reset: the reset hook stops a running replay
+    safeArm(pl);             // v0.5.9: Safe Mode, also set AFTER the reset (the reset hook ends it)
     // v0.4.5: nothing is held when the macro starts, and nothing that the user did before this moment is waiting in the game's input queue (a finger that was down when
     // Replay was pressed is not part of the macro). From here on the handleButton hook drops every button change that does not come from the macro.
     syncHold(pl, Hold{0, 0});

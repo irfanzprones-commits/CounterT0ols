@@ -36,6 +36,10 @@ FwSettings readFwSettings() {
     }
     s.minSliceMs = double(clampInt(m->getSettingValue<int64_t>("fw-min-slice-ms"), 4, 40));
     s.hideWorld = m->getSettingValue<bool>("fw-hide-world");
+    s.wall = m->getSettingValue<bool>("analysis-wall");
+    s.hitboxView = m->getSettingValue<bool>("analysis-hitbox-view");
+    s.muteAudio = m->getSettingValue<bool>("analysis-mute");
+    s.wallColour = m->getSettingValue<cocos2d::ccColor3B>("analysis-wall-colour");
     // which clicks move together (see analysis/Search.hpp): linked unless the user asked for the strict rule of 0.4.0
     o.search.model = m->getSettingValue<std::string>("fw-window-model") == "strict" ? gdfwr::fw::WindowModel::Strict : gdfwr::fw::WindowModel::Linked;
     o.tapRule = m->getSettingValue<bool>("fw-tap-rule");   // cube, ufo, ball, spider, swing: only presses are measured, each moving alone
@@ -106,8 +110,9 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
     if (!m_set.engine.baselineOnly) m_practice = readPracticeStart(pl);   // before anything touches the checkpoints
     // Use Practice Mode: the silent replay runs in Practice Mode whatever "silent-practice-off" says (without it the game has no checkpoints to load)
     if (m_practice.wanted) { m_shelf.take(pl); State::get().practiceForced = true; }
+    if (m_set.muteAudio) m_mute.begin();              // v0.5.9: before the lock, whose restarts would start the music
     m_lock = std::make_unique<GameLock>(pl);          // also closes the pause menu: a paused game does not run
-    if (m_set.hideWorld) hideWorld();
+    hideWorld();
     m_sim = std::make_unique<RealEngineSimulator>(pl);
     m_sim->setOldTicks(!gdfwr::ticksCountSteps(m_file.header.origin == gdfwr::Origin::Imported, m_file.header.modVersion));   // v0.5.1
     m_actions = gdfwr::makeActions(gdfwr::finalRunEvents(m_file.macro));
@@ -250,20 +255,12 @@ bool FwAnalysisJob::retryWithFrames() {
     return true;
 }
 
-// v0.4.7. The analysis is stepped by hand; drawing the level behind the progress window every frame only costs time. The objects layer is switched off while the job runs.
-// Visibility is not read by the physics step (the simulation never looks at it), and the layer is switched on again before the level is shown to the person.
+// v0.4.7 / v0.5.9. The analysis is stepped by hand; drawing the level behind the progress window every frame only costs time. Visibility is not read by the physics
+// step (the simulation never looks at it), and everything is shown again before the level is given back to the person.
 void FwAnalysisJob::hideWorld() {
-    if (m_hiddenLayer || !m_pl || !m_pl->m_objectLayer || !m_pl->m_objectLayer->isVisible()) return;   // already hidden, or hidden by someone else: not ours to undo
-    m_hiddenLayer = m_pl->m_objectLayer;
-    m_hiddenLayer->retain();
-    m_hiddenLayer->setVisible(false);
+    m_screen.begin(m_pl, ScreenOptions{m_set.hideWorld, m_set.wall, m_set.hitboxView, m_set.wallColour});
 }
-void FwAnalysisJob::showWorld() {
-    if (!m_hiddenLayer) return;
-    m_hiddenLayer->setVisible(true);
-    m_hiddenLayer->release();
-    m_hiddenLayer = nullptr;
-}
+void FwAnalysisJob::showWorld() { m_screen.end(); }
 FwAnalysisJob::~FwAnalysisJob() {
     releaseGameActions();
     showWorld();
@@ -285,6 +282,8 @@ bool FwAnalysisJob::pump(double budgetMs) {
         if (nowMs() >= until) break;
     }
     holdGameActions(m_pl);   // v0.4.13: the frame goes back to the game; its actions must not move until the next slice
+    m_screen.refresh();      // v0.5.9: what a restart showed again is hidden before the frame is drawn
+    m_mute.keep();
     return false;
 }
 

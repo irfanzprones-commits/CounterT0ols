@@ -499,13 +499,14 @@ ProgressPopup* ProgressPopup::create(std::string const& title, Hooks h) {
 }
 bool ProgressPopup::init(std::string const& title, Hooks h) {
     auto win = CCDirector::get()->getWinSize();
-    float w = win.width * 0.82f, hgt = win.height * 0.72f;
+    float w = win.width * 0.82f, hgt = win.height * (h.compact ? 0.60f : 0.72f);
     auto bg = skin::smallPanelBg();
     if (!Popup::init(w, hgt, bg.file)) return false;
     skin::finishBg(m_bgSprite, bg);
     this->setCloseButtonSpr(skin::iconButton("close", skin::Look::Normal, 22.f), 1.f);
     m_closeBtn->setPosition({skin::kPadL + 14.f, hgt - skin::kPadT - 14.f});   // inside the border (the popup puts it on the corner, half outside)
     m_h = std::move(h);
+    if (m_h.compact) m_mainLayer->setPositionY(m_mainLayer->getPositionY() + win.height * 0.17f);   // v0.5.9
     this->setTitle(title, font::file(), 0.7f * font::gold());
     m_barW = w * 0.8f;
     m_barH = hgt * 0.075f;

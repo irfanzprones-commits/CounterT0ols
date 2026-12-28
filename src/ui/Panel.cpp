@@ -310,6 +310,7 @@ void startAnalyze(std::shared_ptr<Flow> f) {
     f->job = std::make_unique<G::FwAnalysisJob>(f->pl, *S().file, G::readFwSettings());
     if (auto note = f->job->practiceNotice(); !note.empty()) G::notify(note, false);   // v0.4.17
     ProgressPopup::Hooks h;
+    h.compact = G::readFwSettings().hitboxView;   // v0.5.9
     h.pump = [f](double ms) { return f->job->pump(ms); };
     h.status = [f]() { return f->job->statusText(); };
     h.progress = [f]() { return f->job->progress(); };
@@ -439,6 +440,7 @@ void runVerify(uint32_t seq) {
     f->pl = pl;
     f->job = std::make_unique<G::FwAnalysisJob>(pl, *S().file, set);
     ProgressPopup::Hooks h;
+    h.compact = G::readFwSettings().hitboxView;   // v0.5.9
     h.pump = [f](double ms) { return f->job->pump(ms); };
     h.status = [f]() { return f->job->statusText(); };
     h.progress = [f]() { return f->job->progress(); };

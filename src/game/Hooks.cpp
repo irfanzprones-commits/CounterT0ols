@@ -11,6 +11,7 @@
 #include "game/Jobs.hpp"
 #include "game/Overlay.hpp"
 #include "game/Probe.hpp"
+#include "game/SafeMode.hpp"
 #include "ui/Overlays.hpp"
 #include "ui/Panel.hpp"
 #include "ui/Skin.hpp"
@@ -102,6 +103,7 @@ class $modify(GdfwrBaseLayer, GJBaseGameLayer) {
 // ---- level flow: Part 1, 2.2 / 2.5 -----------------------------------------------------------------------------------------
 class $modify(GdfwrPlayLayer, PlayLayer) {
     void setupHasCompleted() {
+        G::safeDisarm();   // v0.5.9: a new level starts unmarked
         PlayLayer::setupHasCompleted();
         G::State::get().stepClock.clear();        // v0.5.1: nothing of another level's clock
         G::State::get().stepClock.clearMarks();
@@ -124,6 +126,7 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         else G::dropReplayHud();   // v0.4.7: no playback is running, so no ring of an earlier one may be on screen in the new attempt (end screen "Replay", death, restart)
         if (S.session.unfinished()) S.session.noteFps(S.fpsAvg, S.fpsMin);
         PlayLayer::resetLevel();
+        if (!S.replay.active) G::safeDisarm();   // v0.5.9: a fresh attempt. AFTER the game's reset, so that nothing the old one writes there gets through
         G::noteLevelReset(this);   // v0.5.1: a loaded checkpoint brings its tick back
         int after = G::tickOf(this);
         S.fpsMin = 1000.f;
@@ -164,10 +167,14 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         else G::dropReplayHud();
         if (S.session.unfinished()) {
             S.session.complete(G::tickOf(this));
-            PlayLayer::levelComplete();
+            {
+                G::SafeTestMode safe(this);
+                PlayLayer::levelComplete();
+            }
             G::finishRecording(this, gdfwr::EndReason::Completion);
             return;
         }
+        G::SafeTestMode safe(this);   // v0.5.9: does nothing unless this attempt is marked (the replay above is stopped by now, the mark is not)
         PlayLayer::levelComplete();
     }
 
@@ -187,7 +194,11 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
             }
             G::probeRealDeath(this, player, obj);
         }
-        PlayLayer::destroyPlayer(player, obj);
+        {
+            // v0.5.9: no new best from a marked attempt. Not for the anti-cheat spike: that call is not a death, and it must run exactly as before.
+            G::SafeTestMode safe(this, !G::isAnticheatSpike(this, obj));
+            PlayLayer::destroyPlayer(player, obj);
+        }
         if (S.session.capturing() && player && player->m_isDead) S.session.onDeath(G::tickOf(this));
     }
 
@@ -235,7 +246,9 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
             G::finishRecording(this, gdfwr::EndReason::Exit);
             S.resumable.reset();   // v0.3.6: the level is left: a stopped recording of it cannot be continued any more
         }
+        G::safeQuitting();   // v0.5.9: still blocking while the game leaves the level
         PlayLayer::onQuit();
+        G::safeDisarm();
     }
 };
 

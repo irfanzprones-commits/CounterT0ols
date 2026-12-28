@@ -110,6 +110,7 @@ public:
         std::function<void()> done;            // finished OR cancelled (called once)
         std::function<void()> savePoint;       // v0.4.8: the user pressed Save point: stop now, keep what is measured and show it (the job decides how). No function = no button.
         std::function<bool()> canSavePoint;    // v0.4.8: true once there is something to keep; the button is grey until then
+        bool compact = false;                  // v0.5.9: a shorter window, moved up, so that the hitbox view below it stays visible
     };
     static ProgressPopup* create(std::string const& title, Hooks h);
 protected:

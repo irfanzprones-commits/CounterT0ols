@@ -16,6 +16,7 @@
 #include <unordered_set>
 #include <vector>
 #include <asp/fs/Path.hpp>
+#include <fmod.hpp>
 
 namespace cocos2d {
 struct CCPoint { float x = 0, y = 0; CCPoint() = default; CCPoint(float a, float b) : x(a), y(b) {} };
@@ -94,6 +95,8 @@ public:
 class CCLayer : public CCNode {};
 class CCLayerColor : public CCLayer { public: static CCLayerColor* create(ccColor4B, float, float) { return new CCLayerColor; } };
 class CCSprite : public CCNode { public: static CCSprite* create(char const* = nullptr) { return new CCSprite; } void setColor(ccColor3B) {} void setOpacity(uint8_t) {} };
+class CCSpriteBatchNode : public CCNode {};
+class CCParticleSystem : public CCNode {};
 class CCMenu : public CCLayer { public: static CCMenu* create() { return new CCMenu; } };
 class CCLabelBMFont : public CCSprite {
 public:
@@ -130,7 +133,7 @@ struct _ccArray { unsigned int num = 0, max = 0; CCObject** arr = nullptr; };
 struct UT_hash_handle { void* next = nullptr; };
 struct _hashElement { _ccArray* actions = nullptr; CCObject* target = nullptr; unsigned actionIndex = 0; UT_hash_handle hh; };
 #endif   // v0.4.4: tests put objects into it (CCArrayExt below returns them)
-class CCScheduler { public: bool isTargetPaused(CCObject*) { return false; } void pauseTarget(CCObject*) {} void resumeTarget(CCObject*) {} };
+class CCScheduler { public: std::unordered_set<CCObject*> paused; bool isTargetPaused(CCObject* t) { return paused.count(t) != 0; } void pauseTarget(CCObject* t) { paused.insert(t); } void resumeTarget(CCObject* t) { paused.erase(t); } };
 class CCScene : public CCNode {};
 class CCActionManager {
 public:
@@ -323,6 +326,10 @@ class FMODAudioEngine {
 public:
     static FMODAudioEngine* sharedEngine() { static FMODAudioEngine e; return &e; }
     void playEffect(std::string const&, float, float, float) {}
+    FMOD::System stubSystem;                       // v0.5.9
+    FMOD::System* m_system = &stubSystem;
+    int stubStops = 0;
+    void stopAllEffects() { stubStops++; }
 };
 struct SeedValueRSV { int v = 0; int value() const { return v; } SeedValueRSV& operator=(int x) { v = x; return *this; } };   // v0.4.6: holds a value (the attempt counters are written back)
 struct GJGameLevel {
@@ -333,9 +340,27 @@ struct GJGameLevel {
     SeedValueRSV m_attempts;                   // v0.4.6 (optional binding): the level's total attempts. Bridge.cpp resetLevelNoAttempt compiles with and without it
 #endif
     bool isPlatformer() { return false; }
+    int stubSaves = 0;                          // v0.5.9: how often progress was written
+    void savePercentage(int, bool, int, int, bool) { stubSaves++; }
+};
+struct GameStatsManager {                       // v0.5.9 (Safe Mode): every call is counted
+    int stubCalls = 0;
+    void completedLevel(GJGameLevel*) { stubCalls++; }
+    void completedStarLevel(GJGameLevel*) { stubCalls++; }
+    void completedDemonLevel(GJGameLevel*) { stubCalls++; }
+    int awardCurrencyForLevel(GJGameLevel*) { stubCalls++; return 50; }
+    int awardDiamondsForLevel(GJGameLevel*) { stubCalls++; return 5; }
+    void storeSecretCoin(char const*) { stubCalls++; }
+    void storeUserCoin(char const*) { stubCalls++; }
+    void incrementStat(char const*, int) { stubCalls++; }
+};
+struct GameManager {
+    int stubCalls = 0;
+    void reportAchievementWithID(char const*, int, bool) { stubCalls++; }
+    void reportPercentageForLevel(int, int, bool) { stubCalls++; }
 };
 #ifndef GDFWR_STUB_NO_PROBE_MEMBERS   // v0.4.4: the members of the GD 2.2 bindings (docs.geode-sdk.org) that the probe reads; all OPTIONAL: src/game/Probe.cpp must also compile without them
-enum class GameObjectType { Solid = 0, Hazard = 2, Decoration = 7 };
+enum class GameObjectType { Solid = 0, Hazard = 2, Decoration = 7, Modifier = 20, Breakable = 21, Slope = 25, Special = 40, EnterEffectObject = 45, AnimatedHazard = 47 };
 // v0.4.11: the oriented box of a rotated object; the member names are the ones this code TRIES (the real OBB2D may differ: the dump then writes the raw numbers only)
 struct OBB2D : cocos2d::CCNode { cocos2d::CCPoint m_center, m_p1, m_p2, m_p3, m_p4; float m_rotation = 0, m_width = 0, m_height = 0, m_extra[3] = {0, 0, 0}; };
 struct GameObject : cocos2d::CCNode {
@@ -346,6 +371,8 @@ struct GameObject : cocos2d::CCNode {
     bool m_isObjectRectDirty = false, m_isActivated = false, m_isDisabled = false, m_isDisabled2 = false, m_isGroupDisabled = false, m_isNoTouch = false, m_isHide = false,
          m_isInvisible = false, m_isPassable = false, m_shouldDeactivate = false, m_skipVisibilityCulling = false, m_useObjectRect = false, m_hasExtendedCollision = false;
     int m_innerSectionIndex = 0, m_middleSectionIndex = 0, m_outerSectionIndex = 0, m_enabledGroupsCounter = 0;
+    bool m_isTrigger = false;                                                   // v0.5.9 (hitbox view)
+    virtual cocos2d::CCRect const& getObjectRect() { return m_objectRect; }
 };
 #else
 struct GameObject : cocos2d::CCNode { int m_objectID = 0; };
@@ -395,6 +422,7 @@ public:
     bool m_isPracticeMode = false; cocos2d::CCArray* m_checkpointArray = nullptr;
     GJGameLevel* m_level = nullptr; cocos2d::CCNode* m_uiLayer = nullptr;
     bool m_isPlatformer = false;
+    bool m_isTestMode = false;                  // v0.5.9 (Safe Mode)
     bool m_levelEndAnimationStarted = false;   // 2.2091 GJBaseGameLayer
     EndPortalObject* m_endPortal = nullptr;    // 2.2091 GJBaseGameLayer
     virtual void handleButton(bool, int, bool) {}
@@ -429,8 +457,11 @@ public:
     virtual void setupHasCompleted() {}
     virtual void resetLevel() {}
     virtual void resetLevelFromStart() {}
-    virtual void levelComplete() {}
-    virtual void destroyPlayer(PlayerObject*, GameObject*) {}
+    bool stubTestModeSeen = false;              // v0.5.9: test mode as the game saw it in the last levelComplete / destroyPlayer
+    int stubNewBests = 0;
+    void showNewBest(bool, int, int, bool, bool, bool) { stubNewBests++; }
+    virtual void levelComplete() { stubTestModeSeen = m_isTestMode; }
+    virtual void destroyPlayer(PlayerObject*, GameObject*) { stubTestModeSeen = m_isTestMode; }
     virtual void storeCheckpoint(CheckpointObject*) {}
     virtual void removeCheckpoint(bool) {}
     virtual void removeAllCheckpoints() {}

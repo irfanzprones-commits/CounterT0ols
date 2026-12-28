@@ -1,3 +1,13 @@
+# 0.5.9-alpha.1 - no-render analysis, screen cover, mute, Safe Mode
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs; hook signatures read from geode-sdk/bindings 2.2091).
+- **No-Render Analysis Mode** (`fw-hide-world`, renamed). Every layer of the level is hidden during Analyze / Verify, not only the object layer; particle systems stop updating. `updateVisibility` is left alone, so its CPU cost stays.
+- **Hitbox view** (`analysis-hitbox-view`, off). Outlines of the boxes around the player in a strip under a shorter progress window.
+- **Screen cover** (`analysis-wall`, `analysis-wall-colour`). A wall in the theme colour over the level.
+- **Mute** (`analysis-mute`). The FMOD master channel is muted during Analyze / Verify; volume settings are not touched.
+- **Safe Mode** (always on). After a Replay or an analysis has touched an attempt, no new best, orbs, diamonds, stars, coins, stats or achievements are recorded until the next attempt begins.
+- **Fixed.** A Replay that reached the end was stopped before the game's `levelComplete`, which then ran as a normal completion.
+- **No new Analyze needed.** Measurement rules and the file format are unchanged.
+
 # 0.5.8-alpha.1 - spam rule
 **Not run in Geometry Dash** (Geode-free suites, including tests built from the "spam c0rrid0r" result; glue syntax check against stubs).
 - **The report.** One wave spam reads 8, 5, 8, 7, 5, 6, 4, 5, 5.

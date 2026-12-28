@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 
+#include "AnalysisScreen.hpp"
+#include "AudioMute.hpp"
 #include "FwAdapter.hpp"
 #include "Jobs.hpp"
 #include "Probe.hpp"
@@ -22,7 +24,11 @@ struct FwSettings {
     bool realPlaybackRequired = true;   // setting "fw-proof": real-playback (default) or self-consistent
     bool tracePlayback = true;          // setting "trace-playback": the real playback is recorded at all
     double minSliceMs = 14.0;           // v0.4.7, setting "fw-min-slice-ms": the analysis gets at least this much of every frame
-    bool hideWorld = true;              // v0.4.7, setting "fw-hide-world": the level is not drawn behind the progress window
+    bool hideWorld = true;              // v0.4.7, setting "fw-hide-world" (v0.5.9: No-Render Analysis Mode): no layer of the level is drawn while the analysis runs
+    bool wall = true;                   // v0.5.9, setting "analysis-wall": a solid cover over the level
+    bool hitboxView = false;            // v0.5.9, setting "analysis-hitbox-view": outlines of the hit boxes around the player
+    bool muteAudio = true;              // v0.5.9, setting "analysis-mute"
+    cocos2d::ccColor3B wallColour{7, 22, 27};   // v0.5.9, setting "analysis-wall-colour"
     std::string frameShape = "auto";    // v0.4.9, setting "silent-frame-shape": auto = when the silent replay does not equal the real playback, try it again in the display frames of the real playback;
                                         // always = start with the display frames; off = never (0.4.8)
     bool acceptTransient = true;        // v0.4.5, setting "fw-accept-transient": short settling differences between the silent replay and the real playback do not refuse the measurement
@@ -90,7 +96,7 @@ public:
 
     gdfwr::GdfwrFile takeFile() { return std::move(m_file); }   // valid when !nothingMeasured()
     gdfwr::GdfwrFile const& fileRef() const { return m_file; }
-    void releaseGame(bool resetLevel) { showWorld(); if (m_lock) m_lock->release(resetLevel); m_shelf.putBack(); }
+    void releaseGame(bool resetLevel) { showWorld(); if (m_lock) m_lock->release(resetLevel); m_shelf.putBack(); m_mute.end(); }   // v0.5.9: sound comes back last
     // v0.4.17: one line for the start of the analysis ("" = Use Practice Mode is off)
     std::string practiceNotice() const;
 
@@ -107,13 +113,14 @@ private:
     void finishVerify();
     bool retryWithoutPractice();                       // Use Practice Mode: true = the baseline failed in Practice Mode and a new engine tries without it
     bool retryWithFrames();                            // v0.4.9: true = the baseline did not equal the real playback and a new engine now tries it in display frames
-    void hideWorld();      // v0.4.7: stop drawing the level objects while the analysis runs (the simulation does not need them drawn)
-    void showWorld();      // ... and draw them again; safe to call any number of times
+    void hideWorld();      // v0.4.7 / v0.5.9: what is on screen while the analysis runs (game/AnalysisScreen.hpp)
+    void showWorld();      // ... and everything as it was; safe to call any number of times
 
     PlayLayer* m_pl;
     gdfwr::GdfwrFile m_file;
     FwSettings m_set;
     PracticeStart m_practice;                         // v0.4.17
+    AudioMute m_mute;                                 // v0.5.9: before the lock: the sound comes back after it is released
     CheckpointShelf m_shelf;                          // v0.4.17: before the lock: destroyed after it
     std::unique_ptr<GameLock> m_lock;                 // before everything that uses the game: destroyed after it
     std::unique_ptr<RealEngineSimulator> m_sim;
@@ -142,7 +149,7 @@ private:
     std::vector<std::string> m_proof;
     std::vector<gdfwr::fw::InputEvent> m_inputs;   // v0.4.4: a copy of the macro's inputs as the baseline replays them (the engine takes its own)
     ProbeResult m_probe;                           // v0.4.4
-    cocos2d::CCNode* m_hiddenLayer = nullptr;      // v0.4.7: the layer that was hidden (null = nothing hidden); kept alive with retain() while hidden
+    AnalysisScreen m_screen;                       // v0.5.9
 };
 
 }  // namespace gdfwr::game

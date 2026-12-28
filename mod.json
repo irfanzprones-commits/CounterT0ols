@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.8-alpha.1",
+	"version": "v0.5.9-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -339,12 +339,6 @@
 			"min": 4,
 			"max": 40
 		},
-		"fw-hide-world": {
-			"type": "bool",
-			"name": "Do not draw the level during an analysis",
-			"description": "The level is hidden behind the progress window while the analysis runs, so the game does not draw thousands of objects every frame. It is shown again when the analysis ends. This does not change any measurement.",
-			"default": true
-		},
 		"fw-canary-every": {
 			"type": "int",
 			"name": "Re-check the baseline every N runs (0 = never)",
@@ -372,6 +366,39 @@
 			"default": 0,
 			"min": 0,
 			"max": 1000000000
+		},
+		"title-performance": {
+			"type": "title",
+			"name": "Analysis performance and safety"
+		},
+		"fw-hide-world": {
+			"type": "bool",
+			"name": "No-Render Analysis Mode",
+			"description": "ON (default): while Analyze or Verify runs, no layer of the level is drawn (objects, decoration, glow, particles, background, ground, shaders, game UI) and particles stop updating. Hit boxes and physics work as before. Everything is shown again when the run ends.",
+			"default": true
+		},
+		"analysis-hitbox-view": {
+			"type": "bool",
+			"name": "Show hitbox wireframe during analysis",
+			"description": "OFF (default). ON: a strip at the bottom of the screen shows the hit boxes around the player as outlines (teal: solid, red: hazard, amber: pads, rings, portals, white: player). Round hazards show as boxes. Costs a little time each frame.",
+			"default": false
+		},
+		"analysis-wall": {
+			"type": "bool",
+			"name": "Cover the screen during analysis",
+			"description": "ON (default): a solid wall in the theme colour covers the level behind the progress window.",
+			"default": true
+		},
+		"analysis-wall-colour": {
+			"type": "color",
+			"name": "Cover colour",
+			"default": "#07161B"
+		},
+		"analysis-mute": {
+			"type": "bool",
+			"name": "Mute audio during analysis",
+			"description": "ON (default): music and sound effects are silent while Analyze or Verify runs. Your volume settings are not changed. Replay keeps its sound.",
+			"default": true
 		},
 		"title-replay": {
 			"type": "title",

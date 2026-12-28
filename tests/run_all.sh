@@ -7,6 +7,7 @@ set -e
 cd "$(dirname "$0")/.."
 sh tests/run.sh
 sh tests/fw_adapter.sh
+sh tests/guards.sh
 sh tests/syntax_check.sh
 echo
 echo "ALL GEODE-FREE CHECKS PASSED. Not covered: anything that needs the real game (see docs/ANALYSIS_STATUS.md)."
