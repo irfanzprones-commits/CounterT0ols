@@ -11,6 +11,10 @@
 //   2. Verify    before a snapshot is first used: the unchanged macro from it to the end of the level must equal the baseline tick for tick
 //                (state, route, end, hit box). A snapshot that fails is never used; the next earlier one is taken instead.
 //   3. Spot      some CHANGED runs are run both ways and compared; the run from 0% is the answer that is used. A difference switches all snapshots off.
+// DEAD-CLICK SCREENING is the exception to 2 and 3: it starts from the snapshot right before the removed click without checking it first, so that its cost does
+// not grow with the click's position. A screening only picks candidates: every dead verdict is proven by one run from 0% (Dead.hpp). A snapshot that is
+// restored wrongly can therefore make a dead click be missed (it is then measured like any other), never make a live click be called dead.
+//
 // The engine's canaries take turns between the verified snapshots and 0%. Whenever no snapshot can be used, a run starts at 0%.
 #pragma once
 #include <string>
@@ -52,8 +56,8 @@ public:
     int snapshotsPassed() const { return passed_; }
     int snapshotsFailed() const { return failed_; }
     int lastStartTick() const { return lastStart_; }              // where the latest accepted run from a snapshot began (-1 = none yet)
-    bool everUsed() const { return used_ > 0; }
-    uint64_t runsFromCheckpoint() const { return used_; }
+    bool everUsed() const { return used_ + screened_ > 0; }
+    uint64_t runsFromCheckpoint() const { return used_ + screened_; }
     bool suspect() const { return suspect_; }                     // a spot check failed AFTER runs from a snapshot had been accepted
     const std::string& whyOff() const { return why_; }           // why ALL snapshots are off (empty while they are not)
     const std::string& firstFailure() const { return failure_; }  // why the first snapshot that failed did
@@ -81,8 +85,9 @@ private:
     int passed_ = 0, failed_ = 0, failsInRow_ = 0, lastStart_ = -1;
     int latestFailedTick_ = 0, captureTries_ = 0;
     uint64_t used_ = 0, ids_ = 0, canaries_ = 0;
+    uint64_t screened_ = 0;                                       // dead-click screenings started from a snapshot (no verdict rests on them alone)
     uint64_t prepId_ = 0;                                         // id of the capture / verify run in flight (0 = none)
-    struct Job { bool live = false, checking = false; int snap = -1; uint64_t outer = 0, fastId = 0, fullId = 0; TrialReport fast; } job_;
+    struct Job { bool live = false, checking = false, screening = false; int snap = -1; uint64_t outer = 0, fastId = 0, fullId = 0; TrialReport fast; } job_;
 };
 
 }  // namespace gdfwr::fw

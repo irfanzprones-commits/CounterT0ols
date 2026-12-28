@@ -209,7 +209,15 @@ TrialReport CheckpointSimulator::runTrial(const TrialRequest& rq) {
         job_ = {};
         job_.live = true;
         job_.outer = rq.id;
-        job_.snap = choose(rq);
+        // a dead-click screening (the only request with equivalentInputs that stops at the first mismatch)
+        job_.screening = rq.equivalentInputs && rq.stopAtMismatch && !rq.toCompletion && !rq.wantTrace && rq.inputs;
+        if (job_.screening) {
+            // the latest snapshot at or before the removed click, also one BETWEEN two earlier dead candidates
+            const int removed = firstDifferentTick(*rq.equivalentInputs, *rq.inputs);
+            job_.snap = -1;
+            for (size_t k = 0; k < snaps_.size() && snaps_[k].tick <= removed; k++)
+                if (snaps_[k].check != Check::Failed) job_.snap = int(k);
+        } else job_.snap = choose(rq);
         job_.fastId = kOwnId | ++ids_;
         job_.fullId = kOwnId | ++ids_;
     }
@@ -220,6 +228,22 @@ TrialReport CheckpointSimulator::runTrial(const TrialRequest& rq) {
     }
     const size_t k = size_t(job_.snap);
     const int start = snaps_[k].tick;
+
+    if (job_.screening) {
+        TrialRequest own = rq;
+        own.id = job_.fastId;
+        own.startTick = start;
+        own.prefixSafeUntilTick = 0;
+        own.prefixRoute = nullptr;
+        TrialReport r = inner_.runTrial(own);
+        if (r.pending) return pending;
+        if (r.end == Termination::Invalid) { job_.snap = -1; return pending; }   // the next call runs it from 0%
+        splice(r, rq, start);
+        screened_++;
+        lastStart_ = start;
+        job_.live = false;
+        return r;
+    }
 
     if (snaps_[k].check == Check::Untested) {
         TrialRequest own = wholeRun();
