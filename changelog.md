@@ -1,3 +1,10 @@
+# 0.5.9-alpha.4 - spam rule: a change of corridor starts a new section
+**Not run in Geometry Dash** (Geode-free suites).
+- **The report.** "Unnamed 85": every ring from tick 84 to 907 read 5, although the part before the green portal is much wider than the part after it.
+- **Cause.** A spam section was cut only by its rhythm. The rhythm stays the same through the portal, so both parts shared one median.
+- **Fixed.** A section is also cut where the level of its windows changes and stays changed. In the report: ticks 84-331 show 8, ticks 343-907 show 4.
+- **No new Analyze needed.** The rule works on saved results.
+
 # 0.5.9-alpha.3 - restart check, live progress
 **Not run in Geometry Dash** (Geode-free suites, including a fake game that reproduces the fault; glue syntax check against stubs).
 - **The report.** "Silent clubstep 2", Use Practice Mode on: after 330 runs the analysis stopped with "state-hash at tick 1 ... x 1.2983 ... against x 393.5758" (DESYNC_DURING_ANALYSIS). The progress window also seemed to freeze, among others while looking for dead clicks.
