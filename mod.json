@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.7-alpha.1",
+	"version": "v0.5.7-alpha.2",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -431,8 +431,8 @@
 		},
 		"ring-timewarp-detail": {
 			"type": "bool",
-			"name": "Time warp: show ms and Hz on the HUD",
-			"description": "When the ring of a time-warped window appears, its real time is written under the counters (for example 14.58ms and 69Hz) and fades out in 1 second.",
+			"name": "Show ms and Hz under the counters",
+			"description": "When a ring appears, the length of its window is written under the counters (for example 33.33ms and 30Hz for 8 ticks; real time under a time warp) and fades out in 1 second.",
 			"default": false
 		},
 		"ring-style": {

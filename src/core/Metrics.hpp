@@ -16,7 +16,7 @@ uint32_t replayBucketColor(ReplayBucket b);            // 0xRRGGBB from 9.6
 
 // The colour of a ring (0xRRGGBB) for a window of `ticks`: linear RGB between the colour stops, solid inside a bracket, clamped at both ends.
 uint32_t windowColor(double ticks);
-// v0.5.7: a real time in frames of 1/240 s as the two HUD lines of a time-warped window: {"14.58ms", "69Hz"}. Both empty when frames <= 0.
+// v0.5.7: a real time in frames of 1/240 s as the two HUD lines under the counters: {"14.58ms", "69Hz"}. Both empty when frames <= 0.
 std::pair<std::string, std::string> timeWarpText(double frames);
 // Under one tick: counted on the "<1" line instead of the "1" line. The tolerance keeps a warped sum such as 0.9999999999 on the "1" line.
 inline bool belowOneTick(double ticks) { return ticks < 1.0 - 1e-6; }
@@ -65,6 +65,8 @@ struct RingLook { bool counted = false, visible = false, sound = false; };
 RingLook ringLook(const ReplayRing& r);
 // The text of a ring: the window ("3", "13+"), "?" when there is no number, "-" for a release that is never shown.
 std::string ringLabel(const ReplayRing& r);
+// The window of a ring in frames of 1/240 s (the number that ringLabel shows): real time under a time warp. 0 when there is no number.
+double ringFrames(const ReplayRing& r);
 
 // v0.3.1: per-label playback speed, stored as a percentage of the original sound speed.
 inline constexpr int kPitchMinPercent = 10, kPitchMaxPercent = 400;

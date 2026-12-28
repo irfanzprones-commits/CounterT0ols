@@ -63,7 +63,7 @@ private:
     struct Ring {
         geode::Ref<cocos2d::CCNode> node;
         cocos2d::CCSprite* sprite = nullptr;      // v0.3.6: the picture of the ring (resources/ring-tint.png in the colour of the window, or ring-button.png)
-        cocos2d::CCDrawNode* draw = nullptr;      // only when the picture could not be loaded: the old thin circle, drawn again for every opacity
+        cocos2d::CCDrawNode* draw = nullptr;      // only when the picture could not be loaded: a drawn circle of the same shape, drawn again for every opacity
         cocos2d::CCLabelBMFont* text = nullptr;
         cocos2d::CCPoint level;
         bool follow = true;
@@ -76,7 +76,7 @@ private:
     void placeRing(Ring& r);
     void makeRingGraphic(Ring& r);
     void paintRing(Ring& r, float opacity);
-    void showWarp(double frames);   // v0.5.7: "14.58ms" / "69Hz" under the counters (setting "ring-timewarp-detail")
+    void showWarp(double frames);   // v0.5.7: "33.33ms" / "30Hz" under the counters (setting "ring-timewarp-detail")
     void layoutWarp();
     void paintWarp(float opacity);
     cocos2d::CCLabelBMFont* m_msLine = nullptr;

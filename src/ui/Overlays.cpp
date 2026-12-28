@@ -20,7 +20,7 @@ using namespace geode::prelude;
 namespace gdfwr::ui {
 namespace {
 // v0.5.7: the text of the HUD at the left, measured from the owner's 1344x756 screenshot. ALL of these are fractions of the window HEIGHT (x too), so
-// the block keeps its shape on any screen. Rows from the top: the counters, then ms and Hz of a time-warped window; at the bottom the difficulty
+// the block keeps its shape on any screen. Rows from the top: the counters, then ms and Hz of the last ring's window; at the bottom the difficulty
 // label over the precision number. The scale is that of the heading font.
 constexpr float kHudScale = 0.775f, kHudLeft = 0.0156f, kRowTop = 0.9716f, kRowPitch = 0.06845f, kDifficultyY = 0.119f, kPrecisionY = 0.0496f;
 constexpr float kWarpFade = 1.0f;   // seconds in which the ms / Hz text fades out
@@ -79,10 +79,14 @@ std::string joinRows(std::string const& title, std::vector<std::string> const& r
     return t;
 }
 
-constexpr float kRingDiameter = 40.f;   // v0.3.6: the replay ring (the outer edge of its dark outline) in level units; the old thin circle was 30
-// v0.5.7: the window number stands LEFT of the ring, its black outline about 5 px (at 756 px screen height) from the ring's. The font's box has a
-// little empty room right of the outline, which the first number takes back; the second lifts the digits (they sit low in the box) onto the middle.
-constexpr float kRingNumberScale = kHudScale, kRingNumberX = -(kRingDiameter * 0.5f - 0.2f), kRingNumberY = 2.f * kRingNumberScale;
+// v0.5.7-alpha.2: size and proportions measured from the reference ring (NaN) on a 1920x1080 frame: 94 px across the outer outline = 27.85 units.
+// The parts are fractions of the outer radius: each dark outline 0.145, the band 0.274, a see-through hole of 0.436 (the same as ring-tint.png).
+constexpr float kRingDiameter = 27.85f;   // outer edge of the dark outline, in units of the 320 high screen
+constexpr float kRingBandOuter = 0.855f, kRingBandInner = 0.581f, kRingHole = 0.436f;
+constexpr float kRingPictureFill = 0.985f;   // the part of ring-tint.png that the ring fills
+// The window number stands LEFT of the ring. Size and place from the same reference: digits 0.79 of the counters' and 13 px (at 1080) from the ring.
+// The second term of Y puts the middle of the digits just under the middle of the ring.
+constexpr float kRingNumberScale = kHudScale * 0.79f, kRingNumberX = -(kRingDiameter * 0.5f + 1.9f), kRingNumberY = 2.f * kRingNumberScale - 0.9f;
 }  // namespace
 
 // ---- recording HUD ---------------------------------------------------------------------------------------------
@@ -282,7 +286,7 @@ bool ReplayHud::init(int levelTicks) {
     m_belowOneLine = label("", kHudScale, {0.f, 0.5f});
     m_belowOneLine->setColor(rgb(gdfwr::kBelowOneColor));
     this->addChild(m_belowOneLine, 2);
-    for (auto* line : {&m_msLine, &m_hzLine}) {   // v0.5.7: real time of a time-warped window, under the counters
+    for (auto* line : {&m_msLine, &m_hzLine}) {   // v0.5.7: real time of the last ring's window, under the counters
         *line = label("", kHudScale, {0.f, 0.5f});
         (*line)->setVisible(false);
         this->addChild(*line, 2);
@@ -321,7 +325,7 @@ void ReplayHud::layoutWarp() {
     m_msLine->setPosition(hudRow(row));
     m_hzLine->setPosition(hudRow(row + 1));
 }
-// Full strength at once, then a fade over kWarpFade seconds; a new time-warped window starts it again.
+// Full strength at once, then a fade over kWarpFade seconds; a new ring starts it again.
 void ReplayHud::showWarp(double frames) {
     const auto [ms, hz] = gdfwr::timeWarpText(frames);
     m_msLine->setString(ms.c_str());
@@ -379,7 +383,8 @@ void ReplayHud::onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, CCPoint w
     r.text->setPosition({kRingNumberX, kRingNumberY});
     r.text->setColor(rgb(r.colour));   // the same colour as the ring
     r.node->addChild(r.text, 1);
-    if (ring.frames > 0 && mod->getSettingValue<bool>("ring-timewarp-detail")) this->showWarp(ring.frames);
+    const double frames = gdfwr::ringFrames(ring);   // 0 for the grey "?": no text
+    if (frames > 0 && mod->getSettingValue<bool>("ring-timewarp-detail")) this->showWarp(frames);
     this->addChild(r.node.data(), 10);
     this->paintRing(r, 1.f);
     m_rings.push_back(std::move(r));
@@ -395,7 +400,7 @@ void ReplayHud::placeRing(Ring& r) {
 }
 // v0.3.6: the ring is the PICTURE of the ring (the one of resources/ring-button.png: dark outline, bright band, dark inner outline, light middle), not a thin
 // circle. "ring-style" = tinted (default): resources/ring-tint.png, the same ring with a neutral band, tinted with windowColor() of the window (a blend, not the colours of the
-// counters on the left); blue: ring-button.png as it is. If the picture cannot be loaded the old thin circle is drawn instead, so a ring is never invisible.
+// counters on the left); blue: ring-button.png as it is. If the picture cannot be loaded a circle of the same shape is drawn instead, so a ring is never invisible.
 void ReplayHud::makeRingGraphic(Ring& r) {
     bool blue = Mod::get()->getSettingValue<std::string>("ring-style") == "blue";
     // Through std::string, one literal per branch, so it compiles whatever type "_spr" returns (two literals of different lengths may not share one type).
@@ -403,13 +408,13 @@ void ReplayHud::makeRingGraphic(Ring& r) {
     auto spr = CCSprite::create(path.c_str());
     if (!spr) return;
     float cw = spr->getContentSize().width;
-    float fill = blue ? 0.84f : 0.98f;   // the part of the picture that the dark outer outline fills (ring-button.png has a glow around the ring)
+    float fill = blue ? 0.84f : kRingPictureFill;   // the part of the picture that the dark outer outline fills (ring-button.png has a glow around the ring)
     if (cw > 0.f) spr->setScale(kRingDiameter / (cw * fill));
     if (!blue) spr->setColor(rgb(r.colour));
     r.sprite = spr;
     r.node->addChild(spr, 0);
 }
-// The picture only needs its opacity. The thin circle (fallback) is drawn again with the opacity it has now (a CCDrawNode has no opacity of its own).
+// The picture only needs its opacity. The drawn circle (fallback) is drawn again with the opacity it has now (a CCDrawNode has no opacity of its own).
 void ReplayHud::paintRing(Ring& r, float opacity) {
     float a = std::clamp(opacity, 0.f, 1.f);
     if (r.sprite) {
@@ -417,15 +422,21 @@ void ReplayHud::paintRing(Ring& r, float opacity) {
     } else {
         if (r.draw) r.draw->removeFromParent();
         r.draw = CCDrawNode::create();
-        constexpr int N = 28;
-        CCPoint v[N];
-        for (int i = 0; i < N; i++) {
-            float t = float(i) * 6.2831853f / float(N);
-            v[i] = CCPoint(std::cos(t) * 15.f, std::sin(t) * 15.f);   // not {..}: CCPoint::operator= is ambiguous with CCSize
-        }
+        constexpr int N = 40;
+        const float radius = kRingDiameter * 0.5f;
         float cr = float(r.colour >> 16 & 255) / 255.f, cg = float(r.colour >> 8 & 255) / 255.f, cb = float(r.colour & 255) / 255.f;
+        // One stroke from `inner` to `outer` (fractions of the radius). A border width of the draw node reaches to both sides of the polygon.
+        auto stroke = [&](float inner, float outer, ccColor4F colour) {
+            CCPoint v[N];
+            for (int i = 0; i < N; i++) {
+                float t = float(i) * 6.2831853f / float(N), d = radius * (inner + outer) * 0.5f;
+                v[i] = CCPoint(std::cos(t) * d, std::sin(t) * d);   // not {..}: CCPoint::operator= is ambiguous with CCSize
+            }
+            r.draw->drawPolygon(v, N, ccColor4F{0.f, 0.f, 0.f, 0.f}, radius * (outer - inner) * 0.5f, colour);
+        };
         // the colour is premultiplied by the opacity: that is how the draw node blends
-        r.draw->drawPolygon(v, N, ccColor4F{0.f, 0.f, 0.f, 0.f}, 1.6f, ccColor4F{cr * a, cg * a, cb * a, a});
+        stroke(kRingHole, 1.f, ccColor4F{0.f, 0.f, 0.f, a});
+        stroke(kRingBandInner, kRingBandOuter, ccColor4F{cr * a, cg * a, cb * a, a});
         r.node->addChild(r.draw, 0);
     }
     r.text->setOpacity(uint8_t(a * 255.f));

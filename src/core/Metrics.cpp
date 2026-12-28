@@ -172,6 +172,12 @@ RingLook ringLook(const ReplayRing& r) {
     return look;
 }
 
+double ringFrames(const ReplayRing& r) {
+    if (!r.known) return 0.0;
+    if (r.frames > 0) return r.frames;
+    return r.window <= 1 && belowOneTick(r.width) ? r.width : double(r.window);
+}
+
 std::string ringLabel(const ReplayRing& r) {
     // A decimal for a time-warped window and for a width under one tick; a whole number otherwise.
     const bool underOne = r.window <= 1 && belowOneTick(r.width);

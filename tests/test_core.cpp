@@ -423,6 +423,15 @@ TEST(replay_buckets_and_precision) {
     CHECK_EQ(replayBucketColor(ReplayBucket::W9_12), 0x70BEFBu);
     CHECK_EQ(timeWarpText(3.5).first, std::string("14.58ms")); CHECK_EQ(timeWarpText(3.5).second, std::string("69Hz"));
     CHECK(timeWarpText(0).first.empty());
+    ReplayRing timed;
+    CHECK_EQ(ringFrames(timed), 0.0);                                                    // no number: no ms / Hz text
+    timed.known = true; timed.window = 8; timed.width = 8.0;
+    CHECK_EQ(timeWarpText(ringFrames(timed)).first, std::string("33.33ms"));             // without a time warp too: one tick = 1/240 s
+    CHECK_EQ(timeWarpText(ringFrames(timed)).second, std::string("30Hz"));
+    timed.frames = 3.5;
+    CHECK_EQ(ringFrames(timed), 3.5);                                                    // a time warp: the real time
+    timed.frames = 0.0; timed.window = 1; timed.width = 0.5;
+    CHECK_EQ(ringFrames(timed), 0.5);                                                    // under one tick: the width the label shows
     GdfwrFile f = richFile();
     auto plan = buildReplayPlan(f);
     CHECK(plan.ok); CHECK_EQ(plan.rings.size(), size_t(4));

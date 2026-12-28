@@ -75,28 +75,24 @@ def ring_button(path):
     return im
 
 
-def ring_tint_image(size, outer_frac=0.985, centre_alpha=0.28):
-    """The ring of ring_image() for TINTING (v0.3.6): the same three rings (dark outline, band, dark inner outline), but the band is white, so that
-    CCSprite::setColor(colour of a window) gives a band in exactly that colour (the game multiplies the colour into the picture; the dark outlines stay dark).
-    The middle is only a faint light (the player and the spikes under a ring in the level stay visible) and the ring fills the picture (no glow around it)."""
+def ring_tint_image(size, outer_frac=0.985):
+    """The ring for TINTING: dark outline, white band, dark inner outline, see-through middle. CCSprite::setColor(colour of a window) gives a band in
+    exactly that colour (the game multiplies the colour into the picture; the black outlines stay black). The proportions are those measured from the
+    reference ring (v0.5.7-alpha.2), as fractions of the outer radius; src/ui/Overlays.cpp has the same numbers for its drawn fallback."""
     s = size
     yy, xx = np.mgrid[0:s, 0:s].astype(np.float64)
     c = (s - 1) / 2.0
     r = np.hypot(xx - c, yy - c) / ((s / 2.0) * outer_frac)   # 1.0 = the outer edge of the dark outline
     img = np.zeros((s, s, 4), dtype=np.float64)
-    img[..., 0:3] = 255.0
-    img[..., 3] = np.where(r <= 0.42, centre_alpha, 0.0)
 
     def paint(mask, col):
         for k in range(3):
             img[..., k] = np.where(mask, col[k], img[..., k])
-        img[..., 3] = np.where(mask, 1.0, img[..., 3])
+        img[..., 3] = np.where(mask, 255.0, img[..., 3])
 
-    paint((r <= 1.00) & (r > 0.86), NAVY)               # outer outline
-    paint((r <= 0.86) & (r > 0.575), (255, 255, 255))   # the band: neutral, tinted in the game
-    paint((r <= 0.575) & (r > 0.42), NAVY)              # inner outline
-    img[..., 3] *= 255.0
-    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGBA")
+    paint((r <= 1.00) & (r > 0.436), (0, 0, 0))             # both outlines
+    paint((r <= 0.855) & (r > 0.581), (255, 255, 255))      # the band: neutral, tinted in the game
+    return Image.fromarray(img.astype(np.uint8), "RGBA")
 
 
 def ring_tint(path):

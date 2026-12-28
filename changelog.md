@@ -1,3 +1,8 @@
+# 0.5.7-alpha.2 - smaller ring with thick outlines, ms / Hz for every ring
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **Ring.** Size and line thickness measured from the NaN reference: 27.85 units across (was 40), dark outlines 0.145 of the radius (was 0.07). The window number is smaller to match.
+- **ms and Hz.** The setting is now "Show ms and Hz under the counters" (off by default) and works for every ring with a number, not only time-warped ones. Fades out in 1 s.
+
 # 0.5.7-alpha.1 - new font, HUD layout and ring
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **Font.** The mod's labels use the heading (Pusab) font in `resources/`. The game's own yes/no dialogs and notifications keep the game's fonts.
