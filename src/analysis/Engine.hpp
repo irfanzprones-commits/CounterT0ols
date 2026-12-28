@@ -92,6 +92,12 @@ public:
     void cancel() { cancelled_ = true; }
 
     bool finished() const { return phase_ == Phase::Finished; }
+    // v0.5.9-alpha.3: the two long runs that no counter moves for, in words ("" = any other run). For the progress window.
+    const char* runNote() const {
+        if (pending_.has && pending_.role == Role::Canary) return "re-checking the baseline";
+        if (pending_.has && pending_.role == Role::DeadProof) return "proving the dead clicks";
+        return "";
+    }
     const BaselineFailure* baselineFailure() const { return baselineFailure_ ? &*baselineFailure_ : nullptr; }
     const BaselineRecord* baseline() const { return baseline_ ? &*baseline_ : nullptr; }
     const ResultStore& result() const { return store_; }

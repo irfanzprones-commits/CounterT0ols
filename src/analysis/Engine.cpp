@@ -543,7 +543,7 @@ void Engine::dispatch(TrialReport rep) {
                     stopGrid("the game stopped replaying the macro identically during the grid test; the combinations since the last check were thrown away");
                     return;
                 }
-                stopRun("DESYNC_DURING_ANALYSIS", "The unchanged macro no longer replays identically (" + describeMismatch(*m) + "). Something from the trials leaked into the game; windows measured since the last check are marked unstable.");
+                stopRun("DESYNC_DURING_ANALYSIS", "The unchanged macro no longer replays identically (" + describeMismatch(*m) + (rep.invalidWhy.empty() ? std::string() : "; " + rep.invalidWhy) + "). Something from the trials leaked into the game; windows measured since the last check are marked unstable.");
                 return;
             }
             canaries_++;

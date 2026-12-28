@@ -52,6 +52,12 @@ public:
     TrialReport runTrial(const TrialRequest& rq) override;
 
     bool active() const { return phase_ == Phase::Active; }
+    // v0.5.9-alpha.3: what the run in flight is, when it is one of this class's own ("" = the run the engine asked for). For the progress window.
+    const char* activity() const {
+        if (prepId_) return phase_ == Phase::Capture ? "placing the checkpoints" : "checking a checkpoint";
+        if (job_.live && job_.checking) return "comparing with a run from 0%";
+        return "";
+    }
     int snapshotsMade() const { return int(snaps_.size()); }
     int snapshotsPassed() const { return passed_; }
     int snapshotsFailed() const { return failed_; }
