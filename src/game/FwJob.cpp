@@ -186,7 +186,10 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
     // The one exception: "Free clicks: Full" on a result that skipped some keeps the other windows and measures only the skipped ones.
     const bool measureSkipped = m_opt.search.freeAbove == 0 && m_file.fw &&
                                 std::any_of(m_file.fw->records.begin(), m_file.fw->records.end(), [](auto const& r) { return r.freeSkipped(); });
-    if (!m_opt.baselineOnly && m_file.fw && (!m_file.fw->complete || measureSkipped)) {
+    // v0.5.9-alpha.3: a run that used checkpoints and then stopped because the game no longer replayed the macro may hold windows that were measured from a wrong start
+    // (versions up to alpha.2 did not check the start of a run). Nothing of it is taken over: every window is measured again.
+    const bool suspect = m_file.fw && m_file.fw->abortCode == "DESYNC_DURING_ANALYSIS" && m_file.fw->header.snapshotTier == "practice-checkpoint";
+    if (!m_opt.baselineOnly && m_file.fw && !suspect && (!m_file.fw->complete || measureSkipped)) {
         m_resumedWindows = 0;
         for (auto const& r : m_file.fw->records)
             if ((r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast) && !(measureSkipped && r.freeSkipped())) m_resumedWindows++;
@@ -377,7 +380,14 @@ std::string FwAnalysisJob::statusText() const {
     char b[200];
     std::snprintf(b, sizeof b, "\n%llu runs of the game, %.1f million ticks simulated", (unsigned long long)p.trials, double(p.ticksSimulated) / 1e6);
     std::string t = p.text + b;
-    if (m_tier && m_tier->active() && m_tier->lastStartTick() >= 0) t += "\nlast run started from the checkpoint at tick " + std::to_string(m_tier->lastStartTick());
+    // v0.5.9-alpha.3: one run can take many seconds (to the end of a long level) and the counters above only move when it is over, which looked like a freeze. While a run is
+    // in flight the third line says which one and where it is; it takes the place of the checkpoint line, so the window does not grow.
+    if (auto const live = m_sim->liveRun(); live.tick >= 0 && !m_engine->finished()) {
+        const char* what = m_tier ? m_tier->activity() : "";
+        if (!*what) what = m_engine->runNote();
+        t += std::string("\n") + (*what ? what : live.fromCheckpoint ? "run from a checkpoint" : "run from 0%") + ": tick " + std::to_string(live.tick);
+        if (live.last > 0) t += " of " + std::to_string(std::max(live.last, live.tick));
+    } else if (m_tier && m_tier->active() && m_tier->lastStartTick() >= 0) t += "\nlast run started from the checkpoint at tick " + std::to_string(m_tier->lastStartTick());
     if (p.phase == gdfwr::fw::Phase::Search) {
         auto const& r = m_engine->result();
         std::snprintf(b, sizeof b, "\nexact %d   at least %d   dead %d   unknown %d   unstable %d", r.count(gdfwr::fw::Status::Exact), r.count(gdfwr::fw::Status::AtLeast),
@@ -545,6 +555,10 @@ void FwAnalysisJob::buildFile() {
     store.stale = false;
     const std::vector<std::string> practice = practiceLines(base.endTick);   // v0.4.17
     for (auto const& l : practice) store.notes.push_back(l);
+    // v0.5.9-alpha.3: the start check of the adapter found something. Said in the result and the files: a level that does this is worth knowing about.
+    const std::string restarts = m_sim->dirtyStarts() > 0 ? std::to_string(m_sim->dirtyStarts()) + " run(s) did not start like the baseline after a restart of the level. Each was restarted again; "
+                                                          "a run that still did not was thrown away." : std::string();
+    if (!restarts.empty()) store.notes.push_back(restarts);
     if (m_practice.active && m_practice.x > 0.f && size_t(m_practice.tick) < base.samples.size() && std::fabs(base.samples[size_t(m_practice.tick)].x1 - m_practice.x) > 60.f)
         store.notes.push_back("Your checkpoint was not on the macro's path: at its tick the checkpoint is at x " + std::to_string(int(m_practice.x)) + " and the macro at x " +
                               std::to_string(int(base.samples[size_t(m_practice.tick)].x1)) + ".");
@@ -606,6 +620,10 @@ void FwAnalysisJob::buildFile() {
                   double(res.header.ticksSimulated) / 1e6, res.header.canaries);
     m_proof.push_back(b);
     m_proof.push_back("Set-up: " + res.header.setup + ".");
+    if (!restarts.empty()) {
+        m_proof.push_back(restarts);
+        log::warn("GDFWR: {}", restarts);
+    }
     for (auto const& l : practice) {
         m_proof.push_back(l);
         log::info("GDFWR-PRACTICE {}", l);

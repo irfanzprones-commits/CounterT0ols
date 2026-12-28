@@ -5,12 +5,18 @@
 #include <cmath>
 
 #include "Hidden.hpp"
+#include "analysis/PracticeStart.hpp"   // firstDifferentTick
 #include "analysis/Route.hpp"
 
 using namespace geode::prelude;
 
 namespace gdfwr::game {
 namespace {
+// v0.5.9-alpha.3. A restart does not always give the level back clean: in a run of 2026-12-28 the state at the start of tick 0 was right and ONE step later the player was at
+// x 393.6 instead of 1.3, after many runs that had loaded a checkpoint. What the game keeps across the restart is not known, so it is not reset by name: every run is compared
+// with the baseline over its first ticks (up to the first input it changes) and restarted when it is not equal. A wrong start is then never judged.
+constexpr int kStartCheckTicks = 8;
+constexpr int kStartRetries = 3;    // restarts of one run; the last one takes a step in between, for something that only a physics step uses up
 double nowMs() {
     using namespace std::chrono;
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
@@ -108,6 +114,9 @@ bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
         m_a.t = rq.startTick;
         while (m_a.next < rq.inputs->size() && (*rq.inputs)[m_a.next].tick < rq.startTick) m_a.next++;   // they are part of the snapshot's state
     } else {
+        // v0.5.9-alpha.3: a run that changes an input at the very first tick cannot be checked against the baseline (startCheckUntil): it takes one step and restarts
+        // once more first, which uses up what an earlier run may have left behind.
+        if (!rq.fromLevelStart && !m_refHashes.empty() && gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs) < 1) { restartForSim(m_pl); stepTick(m_pl); }
         restartForSim(m_pl);                  // level from the start; S.sim and the "level ended" flags are cleared
         syncHold(m_pl, Hold{0, 0});
     }
@@ -162,6 +171,25 @@ void RealEngineSimulator::noteRoute(int tick, RouteSnapshot const& cur) {
     m_a.prev = cur;
 }
 
+int RealEngineSimulator::startCheckUntil(gdfwr::fw::TrialRequest const& rq) const {
+    // the baseline is what is checked against (and the gate compares its replays itself). The dead-click proof is also a run from 0% but changes inputs: it is checked.
+    if (!rq.inputs || m_refHashes.empty() || (rq.fromLevelStart && gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs) == INT_MAX)) return -1;
+    // the run that proves a checkpoint (from a snapshot, traced to the end) is compared tick for tick by its caller, which needs to see the difference
+    if (rq.startTick > 0 && rq.wantTrace) return -1;
+    int last = std::min(rq.startTick + kStartCheckTicks - 1, int(m_refHashes.size()) - 1);
+    last = std::min(last, gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs));   // the state at the START of that tick is still the baseline's
+    return last >= rq.startTick ? last : -1;
+}
+
+RealEngineSimulator::LiveRun RealEngineSimulator::liveRun() const {
+    LiveRun r;
+    if (!m_a.on) return r;
+    r.tick = m_a.t;
+    r.last = m_a.last;
+    r.fromCheckpoint = m_a.start > 0;
+    return r;
+}
+
 gdfwr::fw::TrialReport RealEngineSimulator::finish(gdfwr::fw::TrialRequest const& rq) {
     auto& S = State::get();
     // A run that ended inside its unchanged prefix (it should not: the baseline lived through it) still reports the route of the ticks it did run.
@@ -169,6 +197,12 @@ gdfwr::fw::TrialReport RealEngineSimulator::finish(gdfwr::fw::TrialRequest const
         for (auto const& ev : *rq.prefixRoute) if (ev.tick >= 0 && ev.tick < m_a.prefix && ev.tick <= m_a.rep.endTick) m_a.rep.route.push_back(ev);
     gdfwr::fw::TrialReport r = std::move(m_a.rep);
     if (rq.wantEndState) r.endState = stateHash(m_pl);
+    // v0.5.9-alpha.3: only the unchanged macro becomes what later runs are compared with, never the dead-click proof (also a run from 0%)
+    if (rq.fromLevelStart && r.end == gdfwr::fw::Termination::LevelEnd && rq.inputs &&
+        (m_refHashes.empty() || gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs) == INT_MAX)) {
+        m_refHashes = r.hashes;
+        m_refInputs = *rq.inputs;
+    }
     m_a = Active{};
     S.feed = SimFeed{};   // v0.4.9
     // a run that kept a full trace (a baseline replay or a canary) is the one the comparison with the real playback is about
@@ -229,6 +263,7 @@ bool RealEngineSimulator::stepNextFrame(gdfwr::fw::TrialRequest const& rq, int t
     fr.wantSample = rq.wantTrace;
     fr.wantExt = rq.wantTrace && State::get().hiddenOn;   // v0.4.12: the hidden values of the game are recorded next to the position (report only)
     fr.hashFrom = rq.wantTrace ? 0 : (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0) ? rq.rejoinAfterTick : INT_MAX;
+    if (t <= startCheckUntil(rq)) fr.hashFrom = 0;   // v0.5.9-alpha.3: the start check reads the hash of these ticks
     fr.physFrom = rq.physFrom;
     fr.physTo = rq.physTo;
     const float warpBefore = m_pl->m_gameState.m_timeWarp;
@@ -266,6 +301,10 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
     gdfwr::fw::TrialReport& rep = A.rep;
     auto const& in = *rq.inputs;
     int sinceCheck = 0;
+    const int checkUntil = startCheckUntil(rq);
+    int restarts = 0;
+    A.start = rq.startTick;
+    A.last = !rq.toCompletion && rq.horizonTick != INT_MAX ? rq.horizonTick : m_refHashes.empty() ? -1 : int(m_refHashes.size()) - 1;
     for (;; A.t++) {
         const int t = A.t;
         // out of time for this frame? Never before 16 ticks of progress, so that every call moves the run on. The clock is read every 64 ticks (v0.4.7: it used to be read on
@@ -314,8 +353,37 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
         // ---- the state at the START of tick t (before the inputs of the tick) ----
         const bool needHash = rq.wantTrace || (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick);
         uint64_t h = 0;
-        if (needHash) h = ft ? ft->hash : stateHash(m_pl);
-        rep.finalHash = h;
+        if (needHash || t <= checkUntil) h = ft ? ft->hash : stateHash(m_pl);
+        // v0.5.9-alpha.3: the start check (kStartCheckTicks). It ends long before a run can be interrupted (16 ticks), so `restarts` lives in this call.
+        if (t <= checkUntil && h != m_refHashes[size_t(t)]) {
+            const int at = t;
+            const float x = playerX(m_pl);
+            if (restarts == 0) m_dirtyStarts++;
+            if (restarts++ < kStartRetries) {
+                log::warn("GDFWR: the run did not start like the baseline (tick {}, x {:.4f}); restarting it, try {} of {}", at, x, restarts, kStartRetries);
+                if (restarts == kStartRetries) { restartForSim(m_pl); stepTick(m_pl); }
+                const int last = A.last;
+                if (startRun(rq)) {
+                    A.start = rq.startTick;
+                    A.last = last;
+                    if (rq.startTick == 0 && rq.prefixRoute && rq.prefixSafeUntilTick > 0) A.prefix = rq.prefixSafeUntilTick;
+                    A.t--;          // the loop counts it up again
+                    sinceCheck = 0;
+                    continue;
+                }
+            }
+            char b[240];
+            std::snprintf(b, sizeof b, "the level did not restart cleanly: at tick %d the player (x %.4f) is not where the baseline has it, also after %d restarts", at, x, kStartRetries);
+            gdfwr::fw::TrialReport bad;
+            bad.end = Termination::Invalid;
+            bad.invalidTick = at;
+            bad.invalidWhy = b;
+            bad.ticksSimulated = rep.ticksSimulated;
+            m_a = Active{};
+            S.feed = SimFeed{};
+            return bad;
+        }
+        rep.finalHash = needHash ? h : 0;
         if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back(ft ? ft->sample : sampleOf(m_pl, hiddenWanted(t))); }
         if (rq.physFrom >= 0 && t >= rq.physFrom && t <= rq.physTo) {
             if (rep.physFrom < 0) rep.physFrom = t;

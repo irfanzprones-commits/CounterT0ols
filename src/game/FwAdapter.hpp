@@ -62,11 +62,18 @@ private:
         int frameEnd = 0;                // the first tick that is not in `fr`
         size_t shapeIdx = 0;             // the next group of State::frameShape
         RouteSnapshot lastPost;          // the route snapshot after the last tick that was read
+        int start = 0, last = -1;        // v0.5.9-alpha.3: for the progress window (LiveRun)
     };
     bool startRun(gdfwr::fw::TrialRequest const& rq);   // false = the snapshot the request starts from could not be loaded
+    int startCheckUntil(gdfwr::fw::TrialRequest const& rq) const;   // v0.5.9-alpha.3: the last tick at whose start this run must still equal the baseline (-1 = not checked)
     bool canSnapshot() const;
 public:
     std::string snapshotBlocker() const override;
+    // v0.5.9-alpha.3: how often a run did not start like the baseline and was restarted
+    int dirtyStarts() const { return m_dirtyStarts; }
+    // ... and where the run that is in flight is, for the progress window (tick = -1: no run is in flight). last = the baseline's last tick, or this run's horizon.
+    struct LiveRun { int tick = -1, last = -1; bool fromCheckpoint = false; };
+    LiveRun liveRun() const;
 private:
     gdfwr::fw::TrialReport finish(gdfwr::fw::TrialRequest const& rq);
     void noteRoute(int tick, RouteSnapshot const& cur);
@@ -75,6 +82,10 @@ private:
 
     PlayLayer* m_pl;
     Active m_a;
+    // v0.5.9-alpha.3: the baseline, kept to check the first ticks of every later run (kStartCheckTicks)
+    std::vector<uint64_t> m_refHashes;
+    std::vector<gdfwr::fw::InputEvent> m_refInputs;
+    int m_dirtyStarts = 0;
     StepProbe m_probe;
     bool m_envReady = false;
     gdfwr::fw::EnvironmentInfo m_env;
