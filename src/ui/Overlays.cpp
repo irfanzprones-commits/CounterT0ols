@@ -624,6 +624,10 @@ void ProgressPopup::tick(float dt) {
             m_saveBtn->setNormalImage(skin::textButton("Save point", can ? skin::Look::Normal : skin::Look::Off));
         }
     }
+    // v0.5.10: the bar and the text are rebuilt at most 10 times a second (formatting the text and the label's sprites costs time that the analysis can use)
+    m_textTimer += dt;
+    if (!fin && m_textTimer < 0.1f) return;
+    m_textTimer = 0.f;
     float p = std::clamp(m_h.progress ? m_h.progress() : 0.f, 0.f, 1.f);
     float fw = std::max(1.f, m_barW * p);
     if (m_fill) skin::fit(m_fill, skin::kProgress, {fw, m_barH});

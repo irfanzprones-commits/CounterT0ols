@@ -139,7 +139,7 @@ private:
     cocos2d::CCLabelBMFont* m_info = nullptr;
     cocos2d::CCLayerColor* m_bar = nullptr;   // only when the progress textures are missing: the old flat bar
     geode::NineSlice* m_fill = nullptr;       // v0.4.4: hud_progress_fill, resized to the progress (width)
-    float m_barW = 0, m_barH = 0, m_elapsed = 0, m_cursorTimer = 0;
+    float m_barW = 0, m_barH = 0, m_elapsed = 0, m_cursorTimer = 0, m_textTimer = 1.f;
     bool m_finished = false;
 };
 

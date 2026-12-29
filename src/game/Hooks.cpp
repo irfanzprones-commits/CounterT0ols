@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "core/Profiler.hpp"
 #include "ui/Font.hpp"
 #include "game/Bridge.hpp"
 #include "game/Jobs.hpp"
@@ -57,11 +58,15 @@ class $modify(GdfwrBaseLayer, GJBaseGameLayer) {
         if (!isHalfTick && isThePlayLayer(this)) G::observeStep(this);   // v0.5.1: count this step before anything asks for its tick
         if (S.sim.active || !isThePlayLayer(this)) {
             if (S.sim.active && isThePlayLayer(this)) {
+                gdfwr::prof::Scope timed(gdfwr::prof::Slot::Hook);
                 S.simCalls.note(dt, isHalfTick, isLastTick);   // v0.3.2: only counted, for the report on the silent replay (Phase 2)
                 G::simPre(PlayLayer::get(), G::tickOf(this));  // v0.4.4: the tick of this step; and the inputs of a probe run that the game's own loop applies (State::feed)
             }
             GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
-            if (S.sim.active && isThePlayLayer(this)) G::simPost(PlayLayer::get());   // v0.4.9: the end of this step (only a silent display frame records it)
+            if (S.sim.active && isThePlayLayer(this)) {
+                gdfwr::prof::Scope timed(gdfwr::prof::Slot::Hook);
+                G::simPost(PlayLayer::get());   // v0.4.9: the end of this step (only a silent display frame records it)
+            }
             return;
         }
         int tick = G::tickOf(this);

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "Hidden.hpp"
+#include "core/Profiler.hpp"
 #include "core/Util.hpp"
 
 using namespace geode::prelude;
@@ -282,7 +283,10 @@ void stepTick(PlayLayer* pl) {
         while (true) {
             if (S.stepFix) normaliseUpdateState(pl);
             applyStepKnobs(pl, dt);
-            pl->update(dt);
+            {
+                gdfwr::prof::Scope timed(gdfwr::prof::Slot::Update);
+                pl->update(dt);
+            }
             calls++;
             if (moved()) break;                                                                       // the game took its step and moved the clock
             if (calls >= maxCalls || S.sim.dead || S.sim.done || pl->m_levelEndAnimationStarted) break;
@@ -290,7 +294,10 @@ void stepTick(PlayLayer* pl) {
         }
     } else {
         applyStepKnobs(pl, float(kStep));
-        pl->processCommands(float(kStep), false, true);
+        {
+            gdfwr::prof::Scope timed(gdfwr::prof::Slot::Update);
+            pl->processCommands(float(kStep), false, true);
+        }
         calls = 1;
     }
     // The tick counter is the game's level time. If no call moved it (this build advances it somewhere else, or every repeat failed),
@@ -345,7 +352,10 @@ void stepFrame(PlayLayer* pl, FrameRun& fr) {
     if (fc != 0) frameClockPrepare();
     if (fc == 1 || fc == 2) advanceManager(frameClockTime(fc, group));
     s_frame = &fr;
-    pl->update(dt);
+    {
+        gdfwr::prof::Scope timed(gdfwr::prof::Slot::Update);
+        pl->update(dt);
+    }
     s_frame = nullptr;
     if (fc == 3) advanceManager(frameClockTime(fc, group));
     fr.clockAfter = pl->m_gameState.m_levelTime;
@@ -797,6 +807,7 @@ void resetLevelNoAttempt(PlayLayer* pl, bool leaveReady) {
 
 void restartForSim(PlayLayer* pl) {
     if (!pl) return;
+    gdfwr::prof::Scope timed(gdfwr::prof::Slot::Restart);
     auto& S = State::get();
     // v0.5.2: the warp of the run before must not reach the first ticks of this one. Set BEFORE the reset, so that whatever the game's reset sets itself still wins.
     pl->m_gameState.m_timeWarp = 1.f;
@@ -835,6 +846,7 @@ bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick) {
     if (!pl || !cp || !pl->m_isPracticeMode || !pl->m_checkpointArray) return false;
     auto& S = State::get();
     restartForSim(pl);   // whatever the last trial left behind goes first, exactly as before any other run
+    gdfwr::prof::Scope timed(gdfwr::prof::Slot::CheckpointLoad);   // after restartForSim, which is counted as a restart
     const AttemptCounters before = readAttempts(pl);
     pl->m_checkpointArray->addObject(cp);
     pl->resetLevel();

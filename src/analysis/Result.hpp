@@ -22,7 +22,8 @@ enum class RawBasis : uint8_t {
 };
 const char* rawBasisName(RawBasis b);
 
-namespace SampleFlag { inline constexpr uint8_t Confirmed = 1, ScreenFalsePass = 2, Repeated = 4, Desync = 8; }   // Desync: passes the downstream survival check only (Search.hpp)
+namespace SampleFlag { inline constexpr uint8_t Confirmed = 1, ScreenFalsePass = 2, Repeated = 4, Desync = 8, Assumed = 16; }   // Desync: passes the downstream survival check only (Search.hpp)
+// v0.5.10, Assumed: NOT run, counted by the coarse-to-fine rule (Search.hpp)
 // v0.4.6: `SampleRec::partnerTau` when the partner moved by the same offset as the click itself (every sample of every older result, and every sample of a click
 // that the wave rule does not touch).
 inline constexpr int16_t kPartnerAsTau = INT16_MIN;
@@ -153,6 +154,7 @@ struct OptionsSnapshot {          // every setting that can change a result
     int desyncRange = 0;          // how far the downstream survival check moved the next input; 0 with the rule off
     bool shipRule = false;        // the ship rule (v0.5.6, Search.hpp). Files of format 1 to 8 were made without it.
     int shipHorizon = 0, shipRange = 0;   // its survival time and correction range; 0 with the rule off
+    int coarseStep = 0;           // v0.5.10: coarse-to-fine step, 0 = every offset run. Files of format 1 to 9 were made without it.
     int baselineReplays = 2, canaryEvery = 40;
     bool pruneDead = true, requireRealPlayback = false;
     uint64_t maxTrials = 0;

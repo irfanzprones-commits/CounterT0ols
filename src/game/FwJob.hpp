@@ -23,7 +23,7 @@ struct FwSettings {
     gdfwr::fw::EngineOptions engine;
     bool realPlaybackRequired = true;   // setting "fw-proof": real-playback (default) or self-consistent
     bool tracePlayback = true;          // setting "trace-playback": the real playback is recorded at all
-    double minSliceMs = 14.0;           // v0.4.7, setting "fw-min-slice-ms": the analysis gets at least this much of every frame
+    double minSliceMs = 60.0;           // v0.4.7, setting "fw-min-slice-ms": the analysis gets at least this much of every frame (v0.5.10: 14 -> 60)
     bool hideWorld = true;              // v0.4.7, setting "fw-hide-world" (v0.5.9: No-Render Analysis Mode): no layer of the level is drawn while the analysis runs
     bool wall = true;                   // v0.5.9, setting "analysis-wall": a solid cover over the level
     bool hitboxView = false;            // v0.5.9, setting "analysis-hitbox-view": outlines of the hit boxes around the player
@@ -107,6 +107,7 @@ private:
     int measuredInRange() const;                                 // v0.4.17: finished windows of the section this run measures
     void explainRefusal(gdfwr::fw::BaselineFailure const& f);
     void runProbeStep();   // v0.4.4
+    void logProfile(bool last);   // v0.5.10
     std::unique_ptr<gdfwr::fw::Engine> makeEngine();   // v0.4.9: the engine of this job (also the second one, when the baseline is tried again in display frames)
     void planFrames();                                 // v0.4.9: the frame shape of the last real playback, for the silent replay
     bool retryUnsettled();                             // v0.5.0 (Verify): follow the run a little further when a settling could not be seen to heal
@@ -150,6 +151,9 @@ private:
     std::vector<gdfwr::fw::InputEvent> m_inputs;   // v0.4.4: a copy of the macro's inputs as the baseline replays them (the engine takes its own)
     ProbeResult m_probe;                           // v0.4.4
     AnalysisScreen m_screen;                       // v0.5.9
+    uint64_t m_lastSliceEnd = 0;                   // v0.5.10: the timers (core/Profiler.hpp): when the last slice ended
+    double m_nextProfileMs = 15000.0;
+    std::vector<std::string> m_profileLines;
 };
 
 }  // namespace gdfwr::game

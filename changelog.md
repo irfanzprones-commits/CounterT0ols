@@ -1,3 +1,15 @@
+# 0.5.10-alpha.1 - coarse-to-fine window search, timers
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs). Nothing here was timed in the real game: the numbers below are counts of simulated ticks in the toy game.
+- **Window search** (`fw-window-search`, coarse). Offsets 0, 5, 10 (and the ends of the scan range) are run first, then tick by tick between a passing and a failing run. A tick between two passing runs is counted **without being run**: the result marks it (`"assumed": true`), says so in the window's note, and the window is not called exact. `full` runs every tick as before.
+- **Limit of coarse.** A failing gap between two passing runs is not seen, and the window is then **too wide**. In 176 deliberately thin toy obstacles with the free-click skip off, 3 windows came out too wide (worst: -44..6 against -17..6). In 2000 random toy windows with the mod's default settings, none differed apart from free clicks, whose cut-off can land on another tick. To confirm a window that matters, run it with `full`.
+- **Always full:** ship and dash clicks, wave clicks between turns of unequal size, levels with random triggers, `fw-horizon` thorough.
+- **Ticks saved (toy).** 2000 random windows: 32.4 M ticks full, 14.0 M coarse (2.3x). Long level with clicks in groups, from 0%: 1.5x; with Use Practice Mode: 2.3x to 3.5x; both together: 3.8x to 5.9x.
+- **Checkpoints.** Use Practice Mode stays OFF by default: a run from a checkpoint with changed inputs is only spot-checked against the run from 0%. A closer spacing of the automatic checkpoints was tried and dropped: each checkpoint costs a proof run, and it was 1-3% slower.
+- **Frames.** `fw-min-slice-ms` default 14 -> 60 (up to 200): more steps between two rendered frames. The progress window is rebuilt at most 10 times a second. Each step is still one `update(1/240)`. A saved setting keeps its old value.
+- **Less per-tick memory.** Runs from 0% whose hidden state nothing reads no longer take the snapshot.
+- **Timers** (`fw-profile`, on). `GDFWR-PROFILE` lines in the log every 15 s and at the end, also under the proof on the result screen: update(), the mod's hook, restarts, checkpoint load / create, reading the player, frames.
+- **Result format 10** (records the search step). An unfinished result of an older version, or of the other search setting, is not continued.
+
 # 0.5.9-alpha.4 - spam rule: a change of corridor starts a new section
 **Not run in Geometry Dash** (Geode-free suites).
 - **The report.** "Unnamed 85": every ring from tick 84 to 907 read 5, although the part before the green portal is much wider than the part after it.

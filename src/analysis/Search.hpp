@@ -138,6 +138,15 @@ struct SearchOptions {
     // FREE CLICKS. > 0: once the window that would be reported (raw primary piece, in real-time frames) is wider than this, the search stops extending it: the two ends are
     // still confirmed as usual, there are no repeats, the record says AtLeast and carries kFreeClickNote. 0 (the library default) = every window is measured in full.
     int freeAbove = 0;
+    // v0.5.10, COARSE-TO-FINE (0, 5, 10). > 1: the offsets +-step, +-2 step, ... and the two ends of the scan are run first. A gap between two neighbouring runs is then
+    //   - NOT run and counted as passing, when both runs pass cleanly (no desync flag) and the press acts at once in both or in neither: SampleFlag::Assumed,
+    //   - run tick by tick, when exactly one of them passes, or the two passes differ in any of that,
+    //   - not run and not counted, when both fail.
+    // The extension of a side jumps by `step` the same way and goes tick by tick from the last pass as soon as a jump does not pass cleanly. This is an ASSUMPTION about
+    // the game, not a measurement: a failing tick between two passing ones (or a passing one between two failing ones) is missed. Every run that IS made is the same run
+    // as with the option off. Not used for clicks of the wave rule (odd and even offsets differ there), the ship rule, a dash orb, or with HorizonPolicy::Thorough.
+    // 0 or 1 (the library default) = every offset is run.
+    int coarseStep = 0;
 };
 
 // Pieces of up to this many ticks have every pass confirmed when the desync rule is on (the same size up to which a ring is drawn).
@@ -222,7 +231,14 @@ public:
 
 private:
     enum class Phase : uint8_t { Remove, Scan, Extend, Confirm, Repeat, Done };
-    struct Ext { bool active = false; int next = 0; };
+    struct Ext {
+        bool active = false;
+        int next = 0;
+        // v0.5.10, coarse-to-fine: the last passing offset of this side, whether the side is being walked tick by tick, and the jumped-to run that the walk leads up to
+        int from = 0;
+        bool fine = false;
+        std::optional<int> far;
+    };
     struct Removal { bool done = false, valid = false; int from = -1; std::vector<uint64_t> hashes; Termination end = Termination::Aborted; int deathTick = -1; };
     enum class NoneState { Value, Dead, Unknown };
     NoneState noneAt(int tick, uint64_t& v) const;
@@ -244,6 +260,13 @@ private:
     // v0.4.8 (waveLocal): does this query leave only the half tick that whole ticks cannot pay back, and is there a next input of the player to judge it until?
     bool residualLocal(const Query& q) const;
     void advanceExtension(int tau, const Outcome& o);
+    // v0.5.10, coarse-to-fine (SearchOptions::coarseStep)
+    std::optional<bool> immediateAt(int tau) const;   // does the press of the run at `tau` act at once? nullopt: cannot be told
+    bool inferable(int a, int b) const;               // may the offsets between the runs `a` and `b` be counted without being run?
+    void assume(int a, int b);                        // ... counts them
+    void refineScan();                                // after the coarse scan: assume the gaps, or queue them
+    bool revalidate();                                // a confirming run changed one end of an assumed gap: take the gap back and queue it. true: something is queued
+    void jumpFrom(int s, int tau);                    // the next coarse jump of side s from the passing offset `tau`
     // the desync rule
     struct Failure { int shift; int deathTick; };                  // a failed run of one offset: the move of the NEXT input in it, and its death tick (-1: not a death)
     int desyncHorizon() const;                                     // the tick of AFTER; INT_MAX when there is none
@@ -321,6 +344,13 @@ private:
     std::set<int> demoted_;                       // passed screening, failed the run to the end
     std::set<int> localTaus_;                     // v0.4.8: offsets whose deciding run was a local one (residualLocal): a pass among them is proven only until the next click
     bool freeStop_ = false;                       // the extension was stopped because the click is free (taken back if a confirming run shrinks the window again)
+    bool coarse_ = false;                         // v0.5.10: SearchOptions::coarseStep applies to this input
+    bool refined_ = false;                        // the gaps of the coarse scan have been dealt with
+    bool skippedGaps_ = false;                    // some gap between two failing runs was not run
+    std::vector<std::pair<int, int>> spans_;      // the assumed gaps, by the offsets of the two runs around them
+    std::map<int, bool> assumed_;                 // assumed offset -> does the press act at once there (as in both runs around it)
+    std::vector<int> redo_;                       // offsets of gaps that were taken back, still to be run
+    size_t redoPos_ = 0;
     WarpTimeline warp_;                           // the baseline's time warp (only filled when freeAbove > 0)
     uint32_t trials_ = 0, screenFalsePasses_ = 0;
     bool unstable_ = false, unknown_ = false;

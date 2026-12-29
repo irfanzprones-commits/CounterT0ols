@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "core/FileIO.hpp"   // writeResultFiles
+#include "core/Profiler.hpp"
 
 using namespace geode::prelude;
 
@@ -25,6 +26,8 @@ FwSettings readFwSettings() {
     FwSettings s;
     auto& o = s.engine;
     o.search.scanRange = clampInt(m->getSettingValue<int64_t>("fw-scan-range"), 4, 30);
+    // v0.5.10: probe every 5th offset and walk tick by tick only where pass and fail meet (analysis/Search.hpp). "full" runs every offset
+    o.search.coarseStep = m->getSettingValue<std::string>("fw-window-search") == "full" ? 0 : 5;
     o.search.extendMax = std::max(o.search.scanRange, clampInt(m->getSettingValue<int64_t>("fw-extend-max"), 12, 120));
     o.search.screenHorizon = clampInt(m->getSettingValue<int64_t>("fw-screen-ticks"), 120, 2400);
     o.search.rejoinTicks = clampInt(m->getSettingValue<int64_t>("fw-rejoin-ticks"), 8, 240);
@@ -34,7 +37,7 @@ FwSettings readFwSettings() {
         o.search.repeats = rp == "never" ? 0 : 1;
         o.repeatsOnlyWithRandom = rp == "auto";
     }
-    s.minSliceMs = double(clampInt(m->getSettingValue<int64_t>("fw-min-slice-ms"), 4, 40));
+    s.minSliceMs = double(clampInt(m->getSettingValue<int64_t>("fw-min-slice-ms"), 4, 200));
     s.hideWorld = m->getSettingValue<bool>("fw-hide-world");
     s.wall = m->getSettingValue<bool>("analysis-wall");
     s.hitboxView = m->getSettingValue<bool>("analysis-hitbox-view");
@@ -108,6 +111,7 @@ void CheckpointShelf::putBack() {
 FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings settings) : m_pl(pl), m_file(std::move(file)), m_set(std::move(settings)) {
     // Verify (baselineOnly) measures nothing, so it has no use for checkpoints and stays as in 0.5.0
     if (!m_set.engine.baselineOnly) m_practice = readPracticeStart(pl);   // before anything touches the checkpoints
+    gdfwr::prof::get().reset(Mod::get()->getSettingValue<bool>("fw-profile"));   // v0.5.10
     // Use Practice Mode: the silent replay runs in Practice Mode whatever "silent-practice-off" says (without it the game has no checkpoints to load)
     if (m_practice.wanted) { m_shelf.take(pl); State::get().practiceForced = true; }
     if (m_set.muteAudio) m_mute.begin();              // v0.5.9: before the lock, whose restarts would start the music
@@ -271,7 +275,19 @@ FwAnalysisJob::~FwAnalysisJob() {
 
 bool FwAnalysisJob::pump(double budgetMs) {
     if (m_finished) return true;
-    releaseGameActions();   // v0.4.13: they were held while real frames went by
+    namespace prof = gdfwr::prof;
+    if (m_lastSliceEnd && prof::get().on) prof::get().add(prof::Slot::Frame, prof::nowNs() - m_lastSliceEnd);
+    m_lastSliceEnd = 0;
+    const uint64_t sliceFrom = prof::get().on ? prof::nowNs() : 0;
+    auto endSlice = [&]() {
+        if (!sliceFrom) return;
+        m_lastSliceEnd = prof::nowNs();
+        prof::get().add(prof::Slot::Slice, m_lastSliceEnd - sliceFrom);
+    };
+    {
+        prof::Scope timed(prof::Slot::HandBack);
+        releaseGameActions();   // v0.4.13: they were held while real frames went by
+    }
     // v0.4.7: at least `minSliceMs` of the frame, however little the caller offers (the old floor was 1 ms; the progress window asks for 8 to 40 ms)
     const double until = nowMs() + std::max(m_set.minSliceMs, budgetMs);
     m_sim->setSliceDeadline(until);                   // a run that has used up this frame answers `pending` and goes on in the next one
@@ -279,15 +295,34 @@ bool FwAnalysisJob::pump(double budgetMs) {
         if (!m_engine->step()) {
             if (retryWithoutPractice()) { m_sim->setSliceDeadline(until); if (nowMs() >= until) break; continue; }   // the new simulator has no time limit of its own yet
             if (retryUnsettled() || retryWithFrames()) { if (nowMs() >= until) break; continue; }   // v0.4.9
+            endSlice();
+            logProfile(true);
+            m_profileLines = prof::get().lines();   // before finalize(): the probe's runs are not part of the analysis that is timed
+            prof::get().on = false;
             finalize();
             return true;
         }
         if (nowMs() >= until) break;
     }
-    holdGameActions(m_pl);   // v0.4.13: the frame goes back to the game; its actions must not move until the next slice
-    m_screen.refresh();      // v0.5.9: what a restart showed again is hidden before the frame is drawn
-    m_mute.keep();
+    {
+        prof::Scope timed(prof::Slot::HandBack);
+        holdGameActions(m_pl);   // v0.4.13: the frame goes back to the game; its actions must not move until the next slice
+        m_screen.refresh();      // v0.5.9: what a restart showed again is hidden before the frame is drawn
+        m_mute.keep();
+    }
+    endSlice();
+    logProfile(false);
     return false;
+}
+
+// v0.5.10: the timers go to the log every 15 s (so that a cancelled or crashed analysis has them too) and at the end.
+void FwAnalysisJob::logProfile(bool last) {
+    auto const& p = gdfwr::prof::get();
+    if (!p.on) return;
+    const double total = p.ms(gdfwr::prof::Slot::Slice) + p.ms(gdfwr::prof::Slot::Frame);
+    if (!last && total < m_nextProfileMs) return;
+    m_nextProfileMs = total + 15000.0;
+    for (auto const& line : p.lines()) log::info("GDFWR-PROFILE {}", line);
 }
 
 // v0.5.0. The settling rule of the real-playback check (core/Original.hpp) wants to see the two runs equal again for a while after a difference. A Verify that
@@ -380,6 +415,10 @@ std::string FwAnalysisJob::statusText() const {
     char b[200];
     std::snprintf(b, sizeof b, "\n%llu runs of the game, %.1f million ticks simulated", (unsigned long long)p.trials, double(p.ticksSimulated) / 1e6);
     std::string t = p.text + b;
+    if (auto const& pr = gdfwr::prof::get(); pr.on && pr.ticksPerSecond() > 0) {   // v0.5.10: the same line, so that the window does not grow
+        std::snprintf(b, sizeof b, " (%.0f a second)", pr.ticksPerSecond());
+        t += b;
+    }
     // v0.5.9-alpha.3: one run can take many seconds (to the end of a long level) and the counters above only move when it is over, which looked like a freeze. While a run is
     // in flight the third line says which one and where it is; it takes the place of the checkpoint line, so the window does not grow.
     if (auto const live = m_sim->liveRun(); live.tick >= 0 && !m_engine->finished()) {
@@ -619,6 +658,7 @@ void FwAnalysisJob::buildFile() {
     std::snprintf(b, sizeof b, "%llu runs of the game, %.1f million ticks simulated, %d baseline re-checks passed.", (unsigned long long)res.header.trials,
                   double(res.header.ticksSimulated) / 1e6, res.header.canaries);
     m_proof.push_back(b);
+    for (auto const& l : m_profileLines) m_proof.push_back(l);   // v0.5.10: where the time went
     m_proof.push_back("Set-up: " + res.header.setup + ".");
     if (!restarts.empty()) {
         m_proof.push_back(restarts);

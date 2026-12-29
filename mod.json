@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.9-alpha.4",
+	"version": "v0.5.10-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -286,6 +286,16 @@
 			"min": 4,
 			"max": 30
 		},
+		"fw-window-search": {
+			"type": "string",
+			"name": "Window search",
+			"description": "coarse (default): tests every 5th tick from a click (0, 5, 10, ...) and then tick by tick only between a passing and a failing run; ticks between two passing runs are counted without being run and marked in the result. Much fewer runs. It can MISS a failing gap that lies between two passing runs, and then shows a window that is too wide. full: every tick is run. Ship and dash clicks, wave clicks between turns of unequal size, levels with random triggers and the thorough horizon always use full.",
+			"default": "coarse",
+			"one-of": [
+				"coarse",
+				"full"
+			]
+		},
 		"fw-extend-max": {
 			"type": "int",
 			"name": "Largest search distance (ticks)",
@@ -336,9 +346,15 @@
 			"type": "int",
 			"name": "Least time per frame for the analysis (ms)",
 			"description": "While an analysis runs, each frame gives it at least this many milliseconds (the rest of the frame draws the progress window). Higher = faster analysis, a less smooth progress bar.",
-			"default": 14,
+			"default": 60,
 			"min": 4,
-			"max": 40
+			"max": 200
+		},
+		"fw-profile": {
+			"type": "bool",
+			"name": "Time the analysis",
+			"description": "Measures where the analysis spends its time (game stepping, restarts, checkpoints, drawing, the mod's own code). Written to the log as GDFWR-PROFILE every 15 seconds and at the end, and shown under the proof on the result screen.",
+			"default": true
 		},
 		"fw-canary-every": {
 			"type": "int",

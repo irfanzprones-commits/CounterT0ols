@@ -3,6 +3,7 @@
 
 // every header of the two hook files first, then their $modify classes with public members (the stub's $modify is a plain class)
 #include <Geode/Geode.hpp>
+#include "core/Profiler.hpp"
 #include "game/AnalysisScreen.hpp"
 #include "game/AudioMute.hpp"
 #include "game/Bridge.hpp"

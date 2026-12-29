@@ -157,10 +157,97 @@ void InputSearch::setupLimits() {
     scanHi_ = std::min(reachLate_, opt_.scanRange);
     scanQueue_.clear();
     scanPos_ = 0;
-    for (int d = 1; d <= opt_.scanRange; d++) {            // nearest first, early before late
+    refined_ = false;
+    const int stride = coarse_ ? opt_.coarseStep : 1;
+    for (int d = stride; d <= opt_.scanRange; d += stride) {   // nearest first, early before late
         if (-d >= scanLo_) scanQueue_.push_back(-d);
         if (d <= scanHi_) scanQueue_.push_back(d);
     }
+    if (coarse_)                                               // the two ends of the scan are always run: the extension starts from them
+        for (int end : {scanLo_, scanHi_})
+            if (end != 0 && std::find(scanQueue_.begin(), scanQueue_.end(), end) == scanQueue_.end()) scanQueue_.push_back(end);
+}
+
+// ---- v0.5.10: coarse-to-fine -----------------------------------------------------------------------------------------------------------------------
+std::optional<bool> InputSearch::immediateAt(int tau) const {
+    if (const auto it = assumed_.find(tau); it != assumed_.end()) return it->second;
+    if (!isPress_ || !opt_.physics) return false;               // releases have no raw window to tell apart
+    const auto it = screen_.find(tau);
+    if (it == screen_.end() || !it->second.havePhys || !removal_.done || !removal_.valid) return std::nullopt;
+    uint64_t none = 0;
+    const NoneState ns = noneAt(tick_ + tau + 1, none);
+    if (ns == NoneState::Unknown) return std::nullopt;
+    return ns == NoneState::Dead || it->second.phys != none;
+}
+
+bool InputSearch::inferable(int a, int b) const {
+    for (int t : {a, b}) {
+        const auto it = samples_.find(t);
+        if (it == samples_.end() || !pass_.contains(t) || (it->second.flags & SampleFlag::Desync)) return false;
+    }
+    // a tap press moves alone before its release and as a pair from there on: two different kinds of run, never bridged
+    if (tapPress_ && partner_ != kNoInput && a < holdTicks_ && b >= holdTicks_) return false;
+    const auto ia = immediateAt(a), ib = immediateAt(b);
+    return ia && ib && *ia == *ib;
+}
+
+void InputSearch::assume(int a, int b) {
+    const bool immediate = *immediateAt(a);
+    const PassProof proof = std::min(samples_.at(a).proof, samples_.at(b).proof);
+    for (int t = a + 1; t < b; t++) {
+        SampleRec s;
+        s.tau = int16_t(t);
+        s.verdict = Verdict::Pass;
+        s.proof = proof;
+        s.flags = SampleFlag::Assumed;
+        samples_[t] = s;
+        assumed_[t] = immediate;
+        pass_.add(t);
+    }
+    if (b - a > 1) spans_.push_back({a, b});
+}
+
+void InputSearch::refineScan() {
+    refined_ = true;
+    std::set<int> anchors{0};
+    for (int t : scanQueue_) anchors.insert(t);
+    std::vector<int> queue;
+    for (auto it = anchors.begin(); std::next(it) != anchors.end(); ++it) {
+        const int a = *it, b = *std::next(it);
+        if (b - a <= 1) continue;
+        if (inferable(a, b)) { assume(a, b); continue; }
+        if (!pass_.contains(a) && !pass_.contains(b)) { skippedGaps_ = true; continue; }
+        // the fail edge is in here: tick by tick, from the recorded tick outwards
+        if (a >= 0) for (int t = a + 1; t < b; t++) queue.push_back(t);
+        else for (int t = b - 1; t > a; t--) queue.push_back(t);
+    }
+    scanQueue_.insert(scanQueue_.end(), queue.begin(), queue.end());
+}
+
+bool InputSearch::revalidate() {
+    for (size_t i = 0; i < spans_.size();) {
+        const auto [a, b] = spans_[i];
+        if (inferable(a, b)) { i++; continue; }
+        for (int t = a + 1; t < b; t++) {
+            if (!assumed_.erase(t)) continue;
+            samples_.erase(t);
+            pass_.remove(t);
+            redo_.push_back(t);
+        }
+        spans_.erase(spans_.begin() + ptrdiff_t(i));
+    }
+    return redoPos_ < redo_.size();
+}
+
+void InputSearch::jumpFrom(int s, int tau) {
+    Ext& x = ext_[s];
+    const int step = s == 0 ? -1 : 1;
+    const int cand = s == 0 ? std::max(tau - opt_.coarseStep, reachEarly_) : std::min(tau + opt_.coarseStep, reachLate_);
+    x.from = tau;
+    x.fine = false;
+    x.far.reset();
+    x.active = (cand - tau) * step > 0;
+    x.next = cand;
 }
 
 InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEvent>& inputs, size_t index, SearchOptions opt)
@@ -228,6 +315,7 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
             shipHorizonTick_ = int(std::min<long long>(h, opt_.hardLimitTick));
         }
     }
+    coarse_ = opt_.coarseStep > 1 && waveRatio_ == 1.0 && !ship_ && !dash_ && opt_.horizon != HorizonPolicy::Thorough;
     setupLimits();
     phase_ = (isPress_ && opt_.physics) ? Phase::Remove : Phase::Scan;
     // tau = 0 is the baseline itself: it was replayed to the end of the level, alive and on route, by the baseline gate
@@ -641,6 +729,7 @@ std::optional<Query> InputSearch::next() {
                 break;
             case Phase::Scan:
                 if (scanPos_ < scanQueue_.size()) { pending_ = screenQuery(scanQueue_[scanPos_++]); return pending_; }
+                if (coarse_ && !refined_) { refineScan(); break; }
                 // the scan is complete: decide which sides are extended
                 for (int s = 0; s < 2; s++) {
                     const int outer = s == 0 ? scanLo_ : scanHi_;
@@ -650,6 +739,10 @@ std::optional<Query> InputSearch::next() {
                     auto it = screen_.find(outer);
                     ext_[s].active = outer != 0 && inReach && it != screen_.end() && it->second.pass();
                     ext_[s].next = cand;
+                    if (coarse_ && ext_[s].active) {
+                        if (!(it->second.pass() && !(samples_.at(outer).flags & SampleFlag::Desync))) { ext_[s].from = outer; ext_[s].fine = true; ext_[s].far.reset(); }
+                        else jumpFrom(s, outer);
+                    }
                 }
                 phase_ = Phase::Extend;
                 break;
@@ -667,6 +760,7 @@ std::optional<Query> InputSearch::next() {
                 break;
             }
             case Phase::Confirm:
+                if (coarse_ && revalidate()) { pending_ = screenQuery(redo_[redoPos_++]); return pending_; }
                 if (freeStop_ && !freeNow()) { phase_ = Phase::Extend; break; }   // a confirming run shrank the window: it is measured further after all
                 if (opt_.horizon != HorizonPolicy::Screen)
                     if (auto t = nextConfirm()) { pending_ = chosenQuery(*t, true, false); return pending_; }
@@ -705,6 +799,35 @@ void InputSearch::recordScreen(const Query& q, const Outcome& o) {
 void InputSearch::advanceExtension(int tau, const Outcome& o) {
     const int s = tau < 0 ? 0 : 1;
     if (!ext_[s].active || ext_[s].next != tau) return;
+    if (coarse_) {
+        Ext& x = ext_[s];
+        const int step = s == 0 ? -1 : 1;
+        if (!x.fine) {
+            const bool near = tau == x.from + step;
+            if (o.pass() && (near || inferable(std::min(x.from, tau), std::max(x.from, tau)))) {
+                if (!near) assume(std::min(x.from, tau), std::max(x.from, tau));
+                jumpFrom(s, tau);
+            } else if (near) {
+                x.active = false;
+            } else {   // a jump that does not pass cleanly: tick by tick from the last pass up to it
+                x.fine = true;
+                x.far = tau;
+                x.next = x.from + step;
+            }
+            return;
+        }
+        if (!o.pass()) { x.active = false; return; }
+        x.from = tau;
+        if (x.far && tau + step == *x.far) {       // the walk has reached the run that was made by the jump
+            if (!pass_.contains(*x.far)) { x.active = false; return; }
+            jumpFrom(s, *x.far);
+            return;
+        }
+        const int cand = tau + step;
+        if (!x.far && !(samples_.at(tau).flags & SampleFlag::Desync)) { jumpFrom(s, tau); return; }
+        if (s == 0 ? cand >= reachEarly_ : cand <= reachLate_) x.next = cand; else x.active = false;
+        return;
+    }
     if (!o.pass()) { ext_[s].active = false; return; }
     const int cand = tau + (s == 0 ? -1 : 1);
     const bool inReach = s == 0 ? cand >= reachEarly_ : cand <= reachLate_;
@@ -808,7 +931,7 @@ std::optional<int> InputSearch::nextConfirm() const {
         if (all) for (int t = p.lo; t <= p.hi; t++) cand.insert(t);
         else { cand.insert(p.lo); cand.insert(p.hi); }
     }
-    for (int t : cand) if (!confirmed_.count(t)) return t;
+    for (int t : cand) if (!confirmed_.count(t) && !assumed_.count(t)) return t;
     return std::nullopt;
 }
 
@@ -890,6 +1013,10 @@ void InputSearch::rawWindow(WindowRecord& w) const {
     IntervalSet raw;
     for (const auto& piece : w.effective.pieces()) {
         for (int tau = piece.lo; tau <= piece.hi; tau++) {
+            if (const auto as = assumed_.find(tau); as != assumed_.end()) {   // v0.5.10
+                if (as->second) raw.add(tau - origin);
+                continue;
+            }
             auto it = screen_.find(tau);
             const Outcome* o = it != screen_.end() ? &it->second : nullptr;
             if (!o || !o->havePhys) { w.note = "a passing run did not report its physics"; return; }
@@ -1009,6 +1136,19 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
         if (sideEnd(p.lo - 1, limitEarly_, u) != Limit::None || sideEnd(p.hi + 1, limitLate_, u) != Limit::None || u) w.totalExact = false;
     }
 
+    if (!assumed_.empty() || skippedGaps_) w.totalExact = false;   // v0.5.10: not every offset was run
+    if (!assumed_.empty()) {
+        std::string ts;
+        for (auto it = assumed_.begin(); it != assumed_.end();) {
+            const int first = it->first;
+            int last = first;
+            for (++it; it != assumed_.end() && it->first == last + 1; ++it) last = it->first;
+            auto num = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+            ts += (ts.empty() ? "" : ", ") + num(first) + (last > first ? ".." + num(last) : "");
+        }
+        const std::string why = "coarse search (step " + std::to_string(opt_.coarseStep) + "): offsets " + ts + " were NOT run; they are counted because the runs on both sides pass";
+        w.note = w.note.empty() ? why : w.note + "; " + why;
+    }
     if (cutOffReason) { w.status = Status::Unknown; w.note = cutOffReason; w.totalExact = false; return w; }
     if (unstable_) { w.status = Status::Unstable; w.note = "repeating the same trial gave a different answer"; return w; }
     if (unknown_ || unresolved) { w.status = Status::Unknown; w.note = unknownWhy_.empty() ? "an edge could not be judged" : unknownWhy_; return w; }

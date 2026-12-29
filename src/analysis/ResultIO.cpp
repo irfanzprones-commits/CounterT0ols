@@ -42,6 +42,7 @@ void putOptions(gdfwr::ByteWriter& w, const OptionsSnapshot& o, uint16_t format)
     if (format >= 6) w.u8(o.waveSize);
     if (format >= 7) { w.u8(o.desyncRule); w.i32(o.desyncRange); }
     if (format >= 9) { w.u8(o.shipRule); w.i32(o.shipHorizon); w.i32(o.shipRange); }
+    if (format >= 10) w.i32(o.coarseStep);
 }
 void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     for (int* v : {&o.scanRange, &o.extendMax, &o.screenHorizon, &o.rejoinTicks, &o.confirmSmall, &o.repeats, &o.horizonPolicy, &o.baselineReplays, &o.canaryEvery}) *v = r.i32();
@@ -53,6 +54,7 @@ void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     o.waveSize = format >= 6 && r.u8() != 0;
     if (format >= 7) { o.desyncRule = r.u8() != 0; o.desyncRange = r.i32(); }
     if (format >= 9) { o.shipRule = r.u8() != 0; o.shipHorizon = r.i32(); o.shipRange = r.i32(); }
+    if (format >= 10) o.coarseStep = r.i32();
 }
 
 }  // namespace
@@ -346,7 +348,8 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
          ", \"horizonPolicy\": " + std::to_string(p.horizonPolicy) + ", \"baselineReplays\": " + std::to_string(p.baselineReplays) + ", \"canaryEvery\": " + std::to_string(p.canaryEvery) +
          ", \"pruneDead\": " + (p.pruneDead ? "true" : "false") + ", \"requireRealPlayback\": " + (p.requireRealPlayback ? "true" : "false") + ", \"maxTrials\": " + std::to_string(p.maxTrials) +
          ", \"windowModel\": " + esc(windowModelName(WindowModel(p.windowModel))) + ", \"tapRule\": " + (p.tapRule ? "true" : "false") + ", \"waveRule\": " + (p.waveRule ? "true" : "false") + ", \"waveLocal\": " + (p.waveLocal ? "true" : "false") + ", \"waveSize\": " + (p.waveSize ? "true" : "false") + ", \"desyncRule\": " + (p.desyncRule ? "true" : "false") + ", \"desyncRange\": " + std::to_string(p.desyncRange) +
-         ", \"shipRule\": " + (p.shipRule ? "true" : "false") + ", \"shipHorizon\": " + std::to_string(p.shipHorizon) + ", \"shipRange\": " + std::to_string(p.shipRange) + "},\n";
+         ", \"shipRule\": " + (p.shipRule ? "true" : "false") + ", \"shipHorizon\": " + std::to_string(p.shipHorizon) + ", \"shipRange\": " + std::to_string(p.shipRange) +
+         ", \"coarseStep\": " + std::to_string(p.coarseStep) + "},\n";
     o += "  \"run\": {\"startedUtc\": " + std::to_string(h.startedUtc) + ", \"finishedUtc\": " + std::to_string(h.finishedUtc) + ", \"trials\": " + std::to_string(h.trials) +
          ", \"ticksSimulated\": " + std::to_string(h.ticksSimulated) + ", \"canaries\": " + std::to_string(h.canaries) + ", \"complete\": " + (s.complete ? "true" : "false") +
          ", \"abortCode\": " + esc(s.abortCode) + ", \"abortMessage\": " + esc(s.abortMessage) + "},\n";
@@ -410,6 +413,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
             if (m.partnerTau != kPartnerAsTau) o += ",\"partnerTau\":" + std::to_string(m.partnerTau);   // the wave rule moved the partner by its own offset
             if (m.flags & SampleFlag::ScreenFalsePass) o += ",\"screenFalsePass\":true";
             if (m.flags & SampleFlag::Desync) o += ",\"desync\":true";
+            if (m.flags & SampleFlag::Assumed) o += ",\"assumed\":true";
             o += "}";
         }
         o += "],\n     \"runs\": [";

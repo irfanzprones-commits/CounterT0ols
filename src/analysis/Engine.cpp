@@ -35,6 +35,7 @@ OptionsSnapshot snapshotOf(const EngineOptions& o) {
     s.shipRule = o.shipRule && o.search.model == WindowModel::Linked;
     s.shipHorizon = s.shipRule ? std::clamp(o.shipHorizon, 12, 480) : 0;
     s.shipRange = s.shipRule ? std::clamp(o.shipRange, 1, 12) : 0;
+    s.coarseStep = o.search.coarseStep > 1 ? o.search.coarseStep : 0;
     s.baselineReplays = std::max(2, o.baseline.replays);
     s.canaryEvery = o.canaryEvery;
     s.pruneDead = o.pruneDead;
@@ -138,6 +139,11 @@ bool Engine::planBaseline() {
         }
         if (inputs_.empty()) { finishRun(); return false; }
         opt_.search.physics = env_.reportsPhysics;
+        if (env_.randomTriggers != 0 && opt_.search.coarseStep != 0) {   // v0.5.10: with random triggers one offset says nothing about its neighbour
+            opt_.search.coarseStep = 0;
+            store_.header.options.coarseStep = 0;
+            store_.notes.push_back("Coarse search was not used: the level has random triggers, so every offset was run.");
+        }
         if (opt_.repeatsOnlyWithRandom && env_.randomTriggers == 0 && opt_.search.repeats != 0) {   // v0.4.7
             opt_.search.repeats = 0;
             store_.header.options.repeats = 0;

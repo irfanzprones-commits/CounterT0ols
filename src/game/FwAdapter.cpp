@@ -7,6 +7,7 @@
 #include "Hidden.hpp"
 #include "analysis/PracticeStart.hpp"   // firstDifferentTick
 #include "analysis/Route.hpp"
+#include "core/Profiler.hpp"
 
 using namespace geode::prelude;
 
@@ -122,6 +123,13 @@ bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
     }
     m_a.prev = routeSnapshot(m_pl);
     m_a.lastPost = m_a.prev;
+    // v0.5.10: room for the whole trace at once, so that no per-tick push grows (and copies) a vector. The length is known from the baseline once there is one.
+    if (rq.wantTrace) {
+        const size_t expect = !rq.toCompletion && rq.horizonTick != INT_MAX ? size_t(std::max(0, rq.horizonTick - rq.startTick)) + 1 : m_refHashes.size() + 1;
+        m_a.rep.hashes.reserve(expect);
+        m_a.rep.samples.reserve(expect);
+        if (rq.physFrom >= 0) m_a.rep.physHashes.reserve(expect);
+    }
     // v0.4.9: in the display-frame mode the inputs are applied from INSIDE the game's loop (the processCommands hook), as a real playback does
     S.feed = SimFeed{};
     m_a.framed = framed();
@@ -241,6 +249,9 @@ void RealEngineSimulator::useFrameShape(bool on, bool gameClock) {
 }
 
 namespace {
+// v0.5.10: the hidden state (a heap allocation and many reads on EVERY tick) only goes into the reports about a run from the level start (finish(): SilentRunFacts, and the
+// baseline record). A checkpoint's proof run and a dash check also keep a trace, and nothing reads the hidden state of those.
+bool hiddenIsRead(gdfwr::fw::TrialRequest const& rq) { return rq.startTick == 0 && (rq.toCompletion || rq.fromLevelStart); }
 std::string frameInexactText(int tick, int n, int steps, double adv) {
     char b[520];
     std::snprintf(b, sizeof b,
@@ -261,7 +272,7 @@ bool RealEngineSimulator::stepNextFrame(gdfwr::fw::TrialRequest const& rq, int t
     A.shapeIdx++;
     fr.n = std::clamp(fr.n, 1, gdfwr::kMaxFrameTicks);
     fr.wantSample = rq.wantTrace;
-    fr.wantExt = rq.wantTrace && State::get().hiddenOn;   // v0.4.12: the hidden values of the game are recorded next to the position (report only)
+    fr.wantExt = rq.wantTrace && State::get().hiddenOn && hiddenIsRead(rq);   // v0.4.12: the hidden values of the game are recorded next to the position (report only)
     fr.hashFrom = rq.wantTrace ? 0 : (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0) ? rq.rejoinAfterTick : INT_MAX;
     if (t <= startCheckUntil(rq)) fr.hashFrom = 0;   // v0.5.9-alpha.3: the start check reads the hash of these ticks
     fr.physFrom = rq.physFrom;
@@ -286,6 +297,8 @@ bool RealEngineSimulator::stepNextFrame(gdfwr::fw::TrialRequest const& rq, int t
 
 gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest const& rq) {
     using gdfwr::fw::Termination;
+    namespace prof = gdfwr::prof;
+    prof::Scope timedRun(prof::Slot::Run);
     auto& S = State::get();
     if (!m_a.on || m_a.id != rq.id) {                  // a new request (an abandoned run is simply forgotten)
         if (!rq.inputs || !startRun(rq)) {
@@ -353,7 +366,10 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
         // ---- the state at the START of tick t (before the inputs of the tick) ----
         const bool needHash = rq.wantTrace || (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick);
         uint64_t h = 0;
-        if (needHash || t <= checkUntil) h = ft ? ft->hash : stateHash(m_pl);
+        if (needHash || t <= checkUntil) {
+            if (ft) h = ft->hash;
+            else { prof::Scope timed(prof::Slot::Sampling); h = stateHash(m_pl); }
+        }
         // v0.5.9-alpha.3: the start check (kStartCheckTicks). It ends long before a run can be interrupted (16 ticks), so `restarts` lives in this call.
         if (t <= checkUntil && h != m_refHashes[size_t(t)]) {
             const int at = t;
@@ -384,8 +400,13 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             return bad;
         }
         rep.finalHash = needHash ? h : 0;
-        if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back(ft ? ft->sample : sampleOf(m_pl, hiddenWanted(t))); }
+        if (rq.wantTrace) {
+            prof::Scope timed(prof::Slot::Sampling);
+            rep.hashes.push_back(h);
+            rep.samples.push_back(ft ? ft->sample : sampleOf(m_pl, hiddenWanted(t) && hiddenIsRead(rq)));
+        }
         if (rq.physFrom >= 0 && t >= rq.physFrom && t <= rq.physTo) {
+            prof::Scope timed(prof::Slot::Sampling);
             if (rep.physFrom < 0) rep.physFrom = t;
             rep.physHashes.push_back(ft ? ft->physHash : physicsHash(m_pl));
         }
@@ -400,7 +421,12 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
         if (!A.framed) {   // (display-frame mode: the hook applied them inside the frame, before the step of this tick)
             // v0.4.17: a snapshot of the state at the START of this tick, before its inputs
             if (std::find(rq.captureTicks.begin(), rq.captureTicks.end(), t) != rq.captureTicks.end() && canSnapshot()) {
-                if (auto* cp = m_pl->createCheckpoint()) {
+                CheckpointObject* cp = nullptr;
+                {
+                    prof::Scope timed(prof::Slot::CheckpointCreate);
+                    cp = m_pl->createCheckpoint();
+                }
+                if (cp) {
                     m_snaps[t] = cp;
                     rep.capturedTicks.push_back(t);
                 }
@@ -414,6 +440,7 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
         }
         rep.endTick = t;
         rep.ticksSimulated++;
+        prof::get().ticks++;
         const bool inPrefix = A.prefix > 0 && t < A.prefix;      // v0.4.7: nothing that the baseline has not already shown can happen here; every tick is still stepped
         if (!inPrefix) noteRoute(t, ft ? ft->route : routeSnapshot(m_pl));
         if (ft) A.lastPost = ft->route;
