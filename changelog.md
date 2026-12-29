@@ -1,3 +1,8 @@
+# 0.5.10-alpha.2 - Windows build fixed
+**Not run in Geometry Dash.**
+- **Fixed.** 0.5.10-alpha.1 did not compile on Windows: `near` and `far` are macros there, and the coarse search used both as names. Renamed; no behaviour change.
+- **Test.** `tests/syntax_check.sh` now compiles every source file with the words `<windows.h>` turns into macros.
+
 # 0.5.10-alpha.1 - coarse-to-fine window search, timers
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs). Nothing here was timed in the real game: the numbers below are counts of simulated ticks in the toy game.
 - **Window search** (`fw-window-search`, coarse). Offsets 0, 5, 10 (and the ends of the scan range) are run first, then tick by tick between a passing and a failing run. A tick between two passing runs is counted **without being run**: the result marks it (`"assumed": true`), says so in the window's note, and the window is not called exact. `full` runs every tick as before.

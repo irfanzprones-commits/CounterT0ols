@@ -245,7 +245,7 @@ void InputSearch::jumpFrom(int s, int tau) {
     const int cand = s == 0 ? std::max(tau - opt_.coarseStep, reachEarly_) : std::min(tau + opt_.coarseStep, reachLate_);
     x.from = tau;
     x.fine = false;
-    x.far.reset();
+    x.farTau.reset();
     x.active = (cand - tau) * step > 0;
     x.next = cand;
 }
@@ -740,7 +740,7 @@ std::optional<Query> InputSearch::next() {
                     ext_[s].active = outer != 0 && inReach && it != screen_.end() && it->second.pass();
                     ext_[s].next = cand;
                     if (coarse_ && ext_[s].active) {
-                        if (!(it->second.pass() && !(samples_.at(outer).flags & SampleFlag::Desync))) { ext_[s].from = outer; ext_[s].fine = true; ext_[s].far.reset(); }
+                        if (!(it->second.pass() && !(samples_.at(outer).flags & SampleFlag::Desync))) { ext_[s].from = outer; ext_[s].fine = true; ext_[s].farTau.reset(); }
                         else jumpFrom(s, outer);
                     }
                 }
@@ -803,28 +803,28 @@ void InputSearch::advanceExtension(int tau, const Outcome& o) {
         Ext& x = ext_[s];
         const int step = s == 0 ? -1 : 1;
         if (!x.fine) {
-            const bool near = tau == x.from + step;
-            if (o.pass() && (near || inferable(std::min(x.from, tau), std::max(x.from, tau)))) {
-                if (!near) assume(std::min(x.from, tau), std::max(x.from, tau));
+            const bool adjacent = tau == x.from + step;
+            if (o.pass() && (adjacent || inferable(std::min(x.from, tau), std::max(x.from, tau)))) {
+                if (!adjacent) assume(std::min(x.from, tau), std::max(x.from, tau));
                 jumpFrom(s, tau);
-            } else if (near) {
+            } else if (adjacent) {
                 x.active = false;
             } else {   // a jump that does not pass cleanly: tick by tick from the last pass up to it
                 x.fine = true;
-                x.far = tau;
+                x.farTau = tau;
                 x.next = x.from + step;
             }
             return;
         }
         if (!o.pass()) { x.active = false; return; }
         x.from = tau;
-        if (x.far && tau + step == *x.far) {       // the walk has reached the run that was made by the jump
-            if (!pass_.contains(*x.far)) { x.active = false; return; }
-            jumpFrom(s, *x.far);
+        if (x.farTau && tau + step == *x.farTau) {       // the walk has reached the run that was made by the jump
+            if (!pass_.contains(*x.farTau)) { x.active = false; return; }
+            jumpFrom(s, *x.farTau);
             return;
         }
         const int cand = tau + step;
-        if (!x.far && !(samples_.at(tau).flags & SampleFlag::Desync)) { jumpFrom(s, tau); return; }
+        if (!x.farTau && !(samples_.at(tau).flags & SampleFlag::Desync)) { jumpFrom(s, tau); return; }
         if (s == 0 ? cand >= reachEarly_ : cand <= reachLate_) x.next = cand; else x.active = false;
         return;
     }

@@ -14,6 +14,11 @@ for f in src/game/*.cpp src/ui/*.cpp src/main.cpp; do
   ${CXX:-g++} -std=c++23 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Wno-overloaded-virtual \
       -Itests/syntax-stubs -Isrc -DGDFWR_VERSION="\"$VER\"" "$f" || exit 1
 done
+# v0.5.10-alpha.2: every source file once more with the plain words that <windows.h> turns into macros (the Windows build includes it in front of everything)
+for f in src/*.cpp src/core/*.cpp src/analysis/*.cpp src/game/*.cpp src/ui/*.cpp; do
+  ${CXX:-g++} -std=c++23 -fsyntax-only -w -include tests/syntax-stubs/windows_macros.h \
+      -Itests/syntax-stubs -Isrc -DGDFWR_VERSION="\"$VER\"" "$f" || { echo "$f does not compile with the Windows macros (tests/syntax-stubs/windows_macros.h)"; exit 1; }
+done
 # m_extraDelta / m_resumeTimer are OPTIONAL bindings: Bridge.cpp must compile without them as well
 ${CXX:-g++} -std=c++23 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Wno-overloaded-virtual \
     -Itests/syntax-stubs -Isrc -DGDFWR_VERSION="\"$VER\"" -DGDFWR_STUB_NO_UPDATE_MEMBERS src/game/Bridge.cpp || exit 1

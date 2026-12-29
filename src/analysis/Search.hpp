@@ -237,7 +237,7 @@ private:
         // v0.5.10, coarse-to-fine: the last passing offset of this side, whether the side is being walked tick by tick, and the jumped-to run that the walk leads up to
         int from = 0;
         bool fine = false;
-        std::optional<int> far;
+        std::optional<int> farTau;
     };
     struct Removal { bool done = false, valid = false; int from = -1; std::vector<uint64_t> hashes; Termination end = Termination::Aborted; int deathTick = -1; };
     enum class NoneState { Value, Dead, Unknown };
