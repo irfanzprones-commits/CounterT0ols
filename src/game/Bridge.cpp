@@ -5,6 +5,7 @@
 // NOTE: the hook classes ($modify) live in Hooks.cpp. This file must NOT contain them (an earlier copy of Hooks.cpp was
 // saved here by mistake, which left every function below undefined and broke the link step).
 #include "Bridge.hpp"
+#include "TickState.hpp"
 
 #include <Geode/Geode.hpp>
 
@@ -805,13 +806,18 @@ void resetLevelNoAttempt(PlayLayer* pl, bool leaveReady) {
     writeAttempts(pl, before);   // whatever the restart did to the counters, they end where they were
 }
 
-void restartForSim(PlayLayer* pl) {
+void restartForSim(PlayLayer* pl, bool fullReset) {
     if (!pl) return;
     gdfwr::prof::Scope timed(gdfwr::prof::Slot::Restart);
     auto& S = State::get();
     // v0.5.2: the warp of the run before must not reach the first ticks of this one. Set BEFORE the reset, so that whatever the game's reset sets itself still wins.
     pl->m_gameState.m_timeWarp = 1.f;
     resetLevelNoAttempt(pl);       // v0.4.6: a simulated run is not an attempt
+    if (fullReset) {               // 0.5.10-alpha.3: the analysis's checkpoint list is empty here, so this is a reset from the start
+        const AttemptCounters kept = readAttempts(pl);
+        pl->resetLevel();
+        writeAttempts(pl, kept);
+    }
     S.stepClock.clear();           // v0.5.1: a new run counts its steps from 0
     clearEndFlags(pl);
     clearQueuedButtons(pl);   // v0.4.5: a click of the user made just before the restart is not part of the level
@@ -842,10 +848,11 @@ void restartForSim(PlayLayer* pl) {
 }
 
 // v0.4.17. [BINDING] PlayLayer::m_checkpointArray, PlayLayer::resetLevel (in Practice Mode it loads the last checkpoint of that array).
-bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick) {
+bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero, TickState const* there) {
     if (!pl || !cp || !pl->m_isPracticeMode || !pl->m_checkpointArray) return false;
     auto& S = State::get();
     restartForSim(pl);   // whatever the last trial left behind goes first, exactly as before any other run
+    if (zero) writeTickState(pl, *zero);
     gdfwr::prof::Scope timed(gdfwr::prof::Slot::CheckpointLoad);   // after restartForSim, which is counted as a restart
     const AttemptCounters before = readAttempts(pl);
     pl->m_checkpointArray->addObject(cp);
@@ -862,6 +869,7 @@ bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick) {
     const double want = cp->m_gameState.m_levelTime;
     if (std::fabs(pl->m_gameState.m_levelTime - want) > 0.25 * gdfwr::StepClock::stepSeconds(pl->m_gameState.m_timeWarp)) return false;
     S.stepClock.rebase(tick, pl->m_gameState.m_levelTime, pl->m_gameState.m_timeWarp);
+    if (there) writeTickState(pl, *there);
     return true;
 }
 

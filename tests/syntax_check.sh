@@ -40,7 +40,7 @@ for f in src/game/Probe.cpp src/game/FwJob.cpp; do
       -Itests/syntax-stubs -Isrc -DGDFWR_VERSION="\"$VER\"" -DGDFWR_STUB_NO_MODLIST_MEMBERS -DGDFWR_STUB_NO_PROBE_MEMBERS -DGDFWR_STUB_NO_UPDATE_MEMBERS "$f" || exit 1
 done
 # v0.4.12: the hidden-state reader (Hidden.cpp) and everything that calls it read many members that only some SDKs have (all optional): without any of them it must compile too
-for f in src/game/Hidden.cpp src/game/Bridge.cpp src/game/Jobs.cpp src/game/FwAdapter.cpp src/game/Probe.cpp src/game/FwJob.cpp src/game/Overlay.cpp; do
+for f in src/game/Hidden.cpp src/game/Bridge.cpp src/game/Jobs.cpp src/game/FwAdapter.cpp src/game/Probe.cpp src/game/FwJob.cpp src/game/Overlay.cpp src/game/TickState.cpp; do
   ${CXX:-g++} -std=c++23 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Wno-overloaded-virtual \
       -Itests/syntax-stubs -Isrc -DGDFWR_VERSION="\"$VER\"" -DGDFWR_STUB_NO_HIDDEN_MEMBERS "$f" || exit 1
   ${CXX:-g++} -std=c++23 -fsyntax-only -Wall -Wextra -Wno-unused-parameter -Wno-overloaded-virtual \

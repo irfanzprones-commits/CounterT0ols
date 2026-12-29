@@ -108,18 +108,24 @@ bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
     m_pl->removeAllCheckpoints();
     // the analysis asked for Practice Mode when it began; make sure it still is on before a snapshot is made or loaded
     if (S.practiceForced && (!rq.captureTicks.empty() || rq.startTick > 0)) applySilentPractice(m_pl);
-    if (!rq.captureTicks.empty()) m_snaps.clear();
+    if (!rq.captureTicks.empty()) { m_snaps.clear(); m_snapState.clear(); }
     if (rq.startTick > 0) {
         auto it = m_snaps.find(rq.startTick);
-        if (!canSnapshot() || it == m_snaps.end() || !loadSnapshotForSim(m_pl, it->second.data(), rq.startTick)) { m_a = Active{}; return false; }
+        const auto state = m_snapState.find(rq.startTick);
+        TickState const* zero = cleanStart() && m_baseState[0].valid ? &m_baseState[0] : nullptr;
+        TickState const* there = cleanStart() && state != m_snapState.end() ? &state->second : nullptr;
+        if (!canSnapshot() || it == m_snaps.end() || !loadSnapshotForSim(m_pl, it->second.data(), rq.startTick, zero, there)) { m_a = Active{}; return false; }
         m_a.t = rq.startTick;
         while (m_a.next < rq.inputs->size() && (*rq.inputs)[m_a.next].tick < rq.startTick) m_a.next++;   // they are part of the snapshot's state
     } else {
         // v0.5.9-alpha.3: a run that changes an input at the very first tick cannot be checked against the baseline (startCheckUntil): it takes one step and restarts
         // once more first, which uses up what an earlier run may have left behind.
         if (!rq.fromLevelStart && !m_refHashes.empty() && gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs) < 1) { restartForSim(m_pl); stepTick(m_pl); }
-        restartForSim(m_pl);                  // level from the start; S.sim and the "level ended" flags are cleared
+        // level from the start; S.sim and the "level ended" flags are cleared. 0.5.10-alpha.3: in a practice analysis the runs from the level start that results
+        // rest on (baseline replays, proof of dead clicks) and the run that makes the checkpoints also get the game's own full resetLevel(), in the same order.
+        restartForSim(m_pl, cleanStart() && (rq.fromLevelStart || !rq.captureTicks.empty()));
         syncHold(m_pl, Hold{0, 0});
+        if (cleanStart()) writeTickState(m_pl, m_baseState[0]);   // does nothing for the first baseline replay, which is where this state comes from
     }
     m_a.prev = routeSnapshot(m_pl);
     m_a.lastPost = m_a.prev;
@@ -149,6 +155,25 @@ bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
         m_a.rep.route.push_back(ev);
     }
     return true;
+}
+
+// 0.5.10-alpha.3. What differs at tick 0 or 1 is named member by member: the state hash and the trace only say that something does.
+void RealEngineSimulator::noteTickState(gdfwr::fw::TrialRequest const& rq, int t) {
+    const TickState now = readTickState(m_pl);
+    TickState& base = m_baseState[t];
+    if (!base.valid) {
+        if (!rq.fromLevelStart) return;
+        base = now;
+        if (const std::string gone = tickStateMissing(now); !gone.empty() && !m_missingLogged) {
+            m_missingLogged = true;
+            log::warn("GDFWR-PROFILE tick-0 reset: not in this SDK build, so not copied: {}", gone);
+        }
+        return;
+    }
+    if (rq.captureTicks.empty()) return;
+    const auto differences = tickStateDifferences(base, now);
+    for (auto const& d : differences) log::warn("GDFWR-PROFILE checkpoint run differs from the baseline at tick {}: {}", t, d);
+    if (differences.empty()) log::info("GDFWR-PROFILE checkpoint run: the players are as in the baseline at tick {}", t);
 }
 
 // Route events = the CHANGES between the snapshot before this tick and the one after it, in a fixed order, so the order is comparable between runs.
@@ -364,6 +389,7 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
         if (!rq.toCompletion && t > rq.horizonTick) { rep.end = Termination::Horizon; return finish(rq); }
 
         // ---- the state at the START of tick t (before the inputs of the tick) ----
+        if (t <= 1 && rq.startTick == 0 && !A.framed && cleanStart()) noteTickState(rq, t);   // before the start check, which may throw the run away
         const bool needHash = rq.wantTrace || (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick);
         uint64_t h = 0;
         if (needHash || t <= checkUntil) {
@@ -422,12 +448,14 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             // v0.4.17: a snapshot of the state at the START of this tick, before its inputs
             if (std::find(rq.captureTicks.begin(), rq.captureTicks.end(), t) != rq.captureTicks.end() && canSnapshot()) {
                 CheckpointObject* cp = nullptr;
+                const TickState state = cleanStart() ? readTickState(m_pl) : TickState{};
                 {
                     prof::Scope timed(prof::Slot::CheckpointCreate);
                     cp = m_pl->createCheckpoint();
                 }
                 if (cp) {
                     m_snaps[t] = cp;
+                    if (state.valid) m_snapState[t] = state;
                     rep.capturedTicks.push_back(t);
                 }
             }

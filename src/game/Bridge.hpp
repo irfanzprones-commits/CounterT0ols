@@ -7,6 +7,8 @@
 
 namespace gdfwr::game {
 
+struct TickState;   // TickState.hpp
+
 int tickOf(GJBaseGameLayer* l);                 // v0.5.1: physics steps since the level start (core/StepClock.hpp). [BINDING] m_gameState.m_levelTime / m_timeWarp
 void observeStep(GJBaseGameLayer* l);           // v0.5.1: at the START of every whole step of the play layer, before anything asks for its tick
 void markCheckpoint(CheckpointObject* cp);      // v0.5.1: a checkpoint of the person's was stored: note its tick
@@ -100,12 +102,14 @@ struct StepProbe {
 StepProbe calibrateStepper(PlayLayer* pl);
 // Restart for a simulation run: level from the start, end flags cleared, the start-up kick applied when calibrateStepper needed it.
 // v0.4.6: it does NOT count as an attempt (see resetLevelNoAttempt).
-void restartForSim(PlayLayer* pl);
+void restartForSim(PlayLayer* pl, bool fullReset = false);
 
 // v0.4.17 (Use Practice Mode): restart for a simulation run from a snapshot (a CheckpointObject made in an earlier silent run at the start of `tick`): a full
 // restart as in restartForSim, then the game's own Practice Mode reset loads the snapshot. The level must be in Practice Mode. m_checkpointArray must be the
 // analysis's own empty one (the person's is set aside, see FwJob.hpp CheckpointShelf); it is empty again afterwards. false = the game is not at `tick` now.
-bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick);
+// 0.5.10-alpha.3: `zero` (may be null) is written after the restart, so that whatever the checkpoint does not restore is the same at every load; `there` (may be
+// null) is the state the players had when the checkpoint was made, written after it is loaded.
+bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero = nullptr, TickState const* there = nullptr);
 
 // v0.4.6: THE ATTEMPT COUNTERS. The game counts an attempt for every restart of the level. The silent replay restarts the level once per trial (restartForSim) and an
 // analysis ends with one more restart (GameLock::release), so an Analyze of 300 trials added 300 attempts: the "Attempt N" of the level and the total that is saved.

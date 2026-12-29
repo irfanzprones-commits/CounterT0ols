@@ -12,6 +12,7 @@
 
 #include "Bridge.hpp"
 #include "Jobs.hpp"
+#include "TickState.hpp"
 #include "analysis/Simulator.hpp"
 
 namespace gdfwr::game {
@@ -67,6 +68,9 @@ private:
     bool startRun(gdfwr::fw::TrialRequest const& rq);   // false = the snapshot the request starts from could not be loaded
     int startCheckUntil(gdfwr::fw::TrialRequest const& rq) const;   // v0.5.9-alpha.3: the last tick at whose start this run must still equal the baseline (-1 = not checked)
     bool canSnapshot() const;
+    // 0.5.10-alpha.3: Use Practice Mode. Runs then start from the baseline's player state (TickState.hpp); without it nothing is written to the players.
+    bool cleanStart() const { return State::get().practiceForced && !framed(); }
+    void noteTickState(gdfwr::fw::TrialRequest const& rq, int t);   // t = 0 or 1: keeps the baseline's state, logs where the checkpoint run differs
 public:
     std::string snapshotBlocker() const override;
     // v0.5.9-alpha.3: how often a run did not start like the baseline and was restarted
@@ -97,6 +101,9 @@ private:
     bool m_oldTicks = false;     // v0.5.1
     bool m_gameClock = false;    // v0.4.13
     std::map<int, geode::Ref<CheckpointObject>> m_snaps;   // v0.4.17: by the tick at whose start they were made
+    std::map<int, TickState> m_snapState;                  // 0.5.10-alpha.3: the players at the moment each of them was made
+    TickState m_baseState[2];                              // 0.5.10-alpha.3: the first baseline replay at the start of tick 0 and tick 1
+    bool m_missingLogged = false;
 };
 
 }  // namespace gdfwr::game

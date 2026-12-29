@@ -86,6 +86,7 @@ struct FakeGame : PlayLayer {
     GameObject killer, acSpike;
     FakeGame() {
         m_anticheatSpike = &acSpike; acSpike.m_objectID = 8;
+        p1.m_objectRect = cocos2d::CCRect(0.f, 0.f, 30.f, 30.f);
         m_player1 = &p1;
         m_checkpointArray = &checkpoints;
         m_endPortal = &portal;
@@ -101,6 +102,7 @@ struct FakeGame : PlayLayer {
 #ifndef GDFWR_STUB_NO_ATTEMPT_MEMBERS
         m_attempts++; level.m_attempts = level.m_attempts.value() + 1; labelShows = m_attempts;   // v0.4.6: the game counts an attempt for EVERY restart
 #endif
+        if (rectLeakInFirstStep && tick > 0) rectOfLastRun = 30.f + float(resets);
         x = 0; tick = 0; lastPress = -1000; activeX = 0; listRebuilt = false;
         staleX = loadedX; if (!leakForever && !leakUntilStep) loadedX = -1.f;
         icon.m_actionElapsed = 0; icon.m_runningActions = 0; spinShipTick = -1;
@@ -126,6 +128,11 @@ struct FakeGame : PlayLayer {
     // leakForever: nothing ends it.
     bool leakAfterLoad = false, leakUntilStep = false, leakForever = false;
     float loadedX = -1.f, staleX = -1.f;
+    // 0.5.10-alpha.3: player state that no restart and no checkpoint of this game brings back. leftovers: it shows in the rotation and the hit box only (the report of
+    // 0.5.10-alpha.2). leftoversMoveThePlayer: a ground flag of it also changes where the player is. rectLeakInFirstStep: something that nothing written before the step
+    // can put right: the first step gives the hit box the size of the run before.
+    bool leftovers = false, leftoversMoveThePlayer = false, rectLeakInFirstStep = false;
+    float rectOfLastRun = 30.f;
     CheckpointObject* createCheckpoint() override {
         auto c = std::make_unique<FakeCheckpoint>();
         c->x = x; c->y = p1.getPositionY(); c->activeX = activeX; c->tick = tick; c->lastPress = lastPress;
@@ -191,6 +198,16 @@ struct FakeGame : PlayLayer {
         m_gameState.m_levelTime += ((clockChangeTick >= 0 && tick >= clockChangeTick) ? 2.0 / 240.0 : 1.0 / 240.0) * double(std::min(tw, 1.f / tw));
         for (auto const& w : warps) if (w.first == tick - 1) m_gameState.m_timeWarp = w.second;   // tick already counts the step that was just taken
         p1.setPositionX(x); p1.setPositionY(float(std::min(tick - lastPress, 20)) + (((framePortalX >= 0.f || spinPortalTick >= 0) && p1.m_isShip) ? 50.f : 0.f) + ((liftUnlessRebuiltFrom >= 0 && tick >= liftUnlessRebuiltFrom && !listRebuilt) ? 30.f : 0.f)); p1.m_yVelocity = 0;   // (v0.4.9: the ship portal of the display-frame tests lifts the player: the run differs in its samples, not only in its route)
+        if (leftoversMoveThePlayer) {
+            if (p1.m_wasTouchingGround) p1.setPositionY(p1.getPositionY() + 2.f);   // decided by the flag the step BEFORE left
+            p1.m_wasTouchingGround = tick >= 200;
+        }
+        if (leftovers && tick >= 100) {
+            p1.setRotation(float(1 + tick % 90)); p1.m_objectRect.size = cocos2d::CCSize(10.f, 10.f);
+            p1.m_slopeAngle = 45.f; p1.m_slopeRotation = 45.0; p1.m_lastRotation = 45.f; p1.m_isOnSlope = true; p1.m_hasStartedFalling = true;
+            p1.m_currentSlope = &killer; p1.m_collidingWithSlopeId = 7; p1.m_lastCollisionBottom = 3;
+        }
+        if (rectLeakInFirstStep && tick == 1) p1.m_objectRect.size = cocos2d::CCSize(rectOfLastRun, 30.f);
         if (endFlag && x >= portalX) m_levelEndAnimationStarted = true;
     }
     void processCommands(float, bool, bool) override { G::observeStep(this); G::simPre(this, G::tickOf(this)); step(); G::simPost(this); }   // what the processCommands hook of the mod does
@@ -2183,6 +2200,102 @@ static void testARestartThatKeepsSomethingOfACheckpointIsDoneAgain() {
     geode::Mod::stubBools()["probe-enabled"] = true;
 }
 
+// 0.5.10-alpha.3, the report on 0.5.10-alpha.2: with Use Practice Mode every trial still started at 0% because the run that makes the checkpoints did not start like
+// the baseline (rotation, hit box). The player state of the baseline is now written back after a restart, and that of a checkpoint's tick after it is loaded.
+static void testPracticeModeStartsFromCheckpointsWhenTheGameKeepsPlayerState() {
+    auto& S = G::State::get();
+    geode::Mod::stubBools()["probe-enabled"] = false;
+    auto file = jobFile(1100);
+    for (auto a : std::vector<std::array<int, 2>>{{600, 1}, {610, 0}, {800, 1}, {810, 0}}) {
+        Event e; e.seq = uint32_t(file.macro.events.size()); e.tick = e.editedTick = a[0]; e.player = 0;
+        e.type = a[1] ? EventType::Press : EventType::Release; e.source = "keyboard";
+        file.macro.events.push_back(e);
+    }
+    file.macro.macroHash = computeMacroHash(file.macro);
+    struct Result { std::vector<F::WindowRecord> records; std::vector<std::string> notes; long loads = 0, steps = 0; bool complete = false; };
+    enum Kind { Clean, ViewOnly, Physics, FirstStep };
+    auto analyze = [&](Kind kind, bool practice) {
+        geode::Mod::stubBools()["use-practice-mode"] = practice;
+        FakeGame game;
+        game.obstacles = {{700, 597, 603}, {900, 797, 803}};
+        game.leftovers = kind == ViewOnly || kind == Physics;
+        game.leftoversMoveThePlayer = kind == Physics;
+        game.rectLeakInFirstStep = kind == FirstStep;
+        S.sim.begin(); S.stepMode = G::StepMode::Direct; S.cfg = {}; S.cfgBase = {};
+        G::FwSettings st = G::readFwSettings();
+        st.minSliceMs = 1000.0;
+        st.tracePlayback = false;
+        st.engine.baseline.requireRealPlayback = false;
+        st.engine.canaryEvery = 3;
+        Result out;
+        {
+            G::FwAnalysisJob job(&game, file, st);
+            pumpJob(job);
+            CHECK(job.finished());
+            job.releaseGame(true);
+            const auto saved = job.takeFile();
+            if (saved.fw) { out.records = saved.fw->records; out.notes = saved.fw->notes; out.complete = saved.fw->complete; }
+        }
+        out.loads = game.loads;
+        out.steps = game.stepsRun;
+        S.sim.end();
+        return out;
+    };
+    auto says = [](std::vector<std::string> const& lines, char const* what) {
+        for (auto const& l : lines) if (l.find(what) != std::string::npos) return true;
+        return false;
+    };
+    auto sameWindows = [](Result const& a, Result const& b) {
+        if (a.records.size() != b.records.size()) return false;
+        for (size_t i = 0; i < a.records.size(); i++)
+            if (a.records[i].status != b.records[i].status || a.records[i].effective != b.records[i].effective || a.records[i].raw != b.records[i].raw) return false;
+        return true;
+    };
+    const Result reference = analyze(Clean, false);
+    CHECK(reference.complete && reference.loads == 0);
+    for (const Kind kind : {Clean, ViewOnly, Physics}) {
+        const Result r = analyze(kind, true);
+        CHECK(r.complete);
+        CHECK(r.loads > 0);
+        CHECK(says(r.notes, "runs started from a checkpoint instead of 0%"));
+        CHECK(says(r.notes, " 0 failed it"));
+        CHECK(!says(r.notes, "every trial still started at 0%"));
+        CHECK(sameWindows(r, reference));
+        CHECK(r.steps < reference.steps);   // the part before a checkpoint is not simulated
+        std::printf("  [%d] ticks simulated: %ld from 0%%, %ld with checkpoints\n", int(kind), reference.steps, r.steps);
+        for (auto const& l : r.notes) if (l.find("heckpoint") != std::string::npos) std::printf("  [%d] %s\n", int(kind), l.c_str());
+    }
+    // what cannot be put right is still refused, by name, and the windows are those of the runs from 0%
+    const Result broken = analyze(FirstStep, true);
+    for (auto const& l : broken.notes) if (l.find("heckpoint") != std::string::npos) std::printf("  [first step] %s\n", l.c_str());
+    CHECK(says(broken.notes, "hit box width differs at tick 1"));
+    CHECK_EQ(broken.loads, 0L);
+    geode::Mod::stubBools()["use-practice-mode"] = false;
+    geode::Mod::stubBools()["probe-enabled"] = true;
+}
+
+// 0.5.10-alpha.3: each member that differs is named with both values, for both players in dual mode.
+static void testPlayerStateIsNamedMemberByMemberAndWrittenBack() {
+    FakeGame g;
+    g.m_player2 = &g.p2; g.m_gameState.m_isDualMode = true;
+    const auto base = G::readTickState(&g);
+    CHECK_EQ(G::tickStateMissing(base), std::string());
+    CHECK(G::tickStateDifferences(base, base).empty());
+    g.p1.m_slopeAngle = 45.f; g.p1.m_wasTouchingGround = true; g.p1.m_currentSlope2 = &g.killer; g.p1.setRotation(90.f);
+    g.p2.m_lastCollisionBottom = 5; g.p2.m_objectRect.size.height = 12.f;
+    const auto lines = G::tickStateDifferences(base, G::readTickState(&g));
+    auto has = [&](char const* what) { for (auto const& l : lines) if (l.find(what) != std::string::npos) return true; return false; };
+    CHECK(has("player 1 m_slopeAngle: baseline 0, this run 45"));
+    CHECK(has("player 1 m_wasTouchingGround: baseline 0, this run 1"));
+    CHECK(has("player 1 m_currentSlope2"));
+    CHECK(has("player 1 rotation: baseline 0, this run 90"));
+    CHECK(has("player 2 m_lastCollisionBottom: baseline 0, this run 5"));
+    CHECK(has("player 2 m_objectRect height"));
+    CHECK_EQ(lines.size(), 6u);
+    G::writeTickState(&g, base);
+    CHECK(G::tickStateDifferences(base, G::readTickState(&g)).empty());
+}
+
 // v0.5.9-alpha.3: between two frames the progress text says where the run in flight is, so that a long run does not look like a freeze.
 static void testTheStatusTextMovesInsideALongRun() {
     auto& S = G::State::get();
@@ -2543,6 +2656,8 @@ int main() {
     testAPracticeCheckpointKeepsItsTickUnderATimeWarp();
     testARunFromASnapshotIsTheSameAsTheRunFromTheStart();
     testTheJobStartsFromThePersonsCheckpointAndPutsItBack();
+    testPracticeModeStartsFromCheckpointsWhenTheGameKeepsPlayerState();
+    testPlayerStateIsNamedMemberByMemberAndWrittenBack();
     testEnvironment();
     testPlatformerIsRefusedBeforeAnyRestart();
     testBaselineTraceConventions();

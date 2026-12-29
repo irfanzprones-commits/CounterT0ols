@@ -391,6 +391,12 @@ struct PlayerObject : GameObject {      // v0.4.11: like the real class, a GameO
     bool m_isRotating = false, m_isOnSlope = false, m_wasOnSlope = false, m_isCollidingWithSlope = false, m_slopeIsDownhill = false;
     int m_slopeJumpCount = 0, m_stateOnGround = 0, m_collidingWithSlopeId = 0;
     GameObject* m_currentSlope = nullptr;
+    GameObject* m_currentSlope2 = nullptr;       // 0.5.10-alpha.3 (optional, src/game/TickState.cpp)
+    GameObject* m_currentPotentialSlope = nullptr;
+    float m_unkAngle1 = 0, m_vehicleSize = 1;
+    int m_lastCollisionBottom = 0;
+    bool m_slopeSlidingMaybeRotated = false, m_isBallRotating = false, m_touchingGround = false, m_wasTouchingGround = false, m_hasStartedFalling = false,
+         m_wasCollidingTopOrBottom = false;
     std::unordered_map<int, GameObject*> m_potentialSlopeMap;
     cocos2d::CCNode* m_mainLayer = nullptr;
     cocos2d::CCSprite* m_iconSprite = nullptr;

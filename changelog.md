@@ -1,3 +1,13 @@
+# 0.5.10-alpha.3 - Use Practice Mode: the checkpoint run starts like the baseline
+**Not run in Geometry Dash** (Geode-free suites, including a fake game that reproduces the report; glue syntax check against stubs).
+- **The report.** With Use Practice Mode on, every trial still started at 0%: the run that makes the checkpoints did not repeat the baseline at tick 0 or 1 (rotation, hit box or vehicle), 3 times.
+- **Cause, from the code.** The baseline gate does not compare rotation or hit box; the checkpoint check does. The checkpoint run comes after whole runs of the level, so whatever a restart keeps of the player shows there and nowhere earlier. That these members are what the game keeps comes from the trace of the report.
+- **Fixed (Use Practice Mode only).** The slope, rotation, ground, hit box and vehicle size of both players are taken from the first baseline replay and written back after every restart. The state at a checkpoint's tick is kept when it is made and written back after it is loaded.
+- **Full reset.** The baseline replays, the dead-click proof and the checkpoint run also call `resetLevel()` after the restart.
+- **Log.** `GDFWR-PROFILE checkpoint run differs from the baseline at tick 0/1: <player> <member>: baseline A, this run B`. A member that this SDK build lacks is named once. The result note now says which of rotation, hit box or vehicle differed, with both values.
+- **Unchanged.** Window search, UI, the tick-for-tick check of every checkpoint, the spot checks against runs from 0%, and analyses with Use Practice Mode off.
+- **Limit.** A checkpoint run still restarts the level before loading, so the time spent in restarts does not go down. What is saved is the ticks before the checkpoint.
+
 # 0.5.10-alpha.2 - Windows build fixed
 **Not run in Geometry Dash.**
 - **Fixed.** 0.5.10-alpha.1 did not compile on Windows: `near` and `far` are macros there, and the coarse search used both as names. Renamed; no behaviour change.

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "Baseline.hpp"
 
@@ -16,8 +17,16 @@ std::string runDifference(const TrialReport& a, const TrialReport& b) {
     for (size_t t = 0; t < a.samples.size(); t++) {
         const auto &p = a.samples[t], &q = b.samples[t];
         const double turn = std::fabs(std::remainder(double(p.rot1) - double(q.rot1), 360.0));
-        if (turn > 0.5 || p.rw1 != q.rw1 || p.rh1 != q.rh1 || p.mode1 != q.mode1)
-            return "the player's rotation, hit box or vehicle differs at tick " + std::to_string(t);
+        // 0.5.10-alpha.3: say which of them it is, with both values
+        auto differs = [&](const char* what, double was, double is) {
+            char s[160];
+            std::snprintf(s, sizeof s, "the player's %s differs at tick %zu (%.4f in the baseline, %.4f here)", what, t, was, is);
+            return std::string(s);
+        };
+        if (turn > 0.5) return differs("rotation", p.rot1, q.rot1);
+        if (p.rw1 != q.rw1) return differs("hit box width", p.rw1, q.rw1);
+        if (p.rh1 != q.rh1) return differs("hit box height", p.rh1, q.rh1);
+        if (p.mode1 != q.mode1) return differs("vehicle", p.mode1, q.mode1);
     }
     if (!a.physHashes.empty() && !b.physHashes.empty() && (a.physFrom != b.physFrom || a.physHashes != b.physHashes)) return "the physics state differs";
     return {};
