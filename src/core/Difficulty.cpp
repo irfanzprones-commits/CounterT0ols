@@ -13,7 +13,7 @@ double difficultyWeight(int window, const DifficultyRules& rules) {
 }
 
 double difficultyWeight(const ReplayRing& ring, const DifficultyRules& rules) {
-    return ringLook(ring).counted ? difficultyWeight(ring.window, rules) : 0.0;
+    return ringLook(ring).counted && ring.window <= ring.maxWindow ? difficultyWeight(ring.window, rules) : 0.0;
 }
 
 DifficultyCurve::DifficultyCurve(std::vector<Point> points) {
@@ -61,8 +61,8 @@ std::string difficultyText(double percent) {
 fw::ExportDifficulty exportDifficulty(const GdfwrFile& f, const DifficultyRules& rules) {
     fw::ExportDifficulty out;
     out.exponent = rules.exponent;
-    out.maxWindow = rules.maxWindow;
-    const ReplayPlan plan = buildReplayPlan(f, rules.spam);   // one ring per action of the final run, in order: the same indices as the inputs of the result
+    const ReplayPlan plan = buildReplayPlan(f, rules.spam, rules.frameCap);   // one ring per action of the final run, in order: the same indices as the inputs of the result
+    out.maxWindow = std::min(rules.maxWindow, plan.maxWindow);
     if (!plan.ok) return out;
     const DifficultyCurve curve(plan.rings, rules);
     out.totalWeight = curve.total();

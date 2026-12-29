@@ -22,6 +22,16 @@ ReplayBucket replayBucket(int w) {
     if (w <= 24) return ReplayBucket::W13_24;
     return ReplayBucket::W25P;
 }
+int parseMaxFrameWindow(std::string_view text) { return text == "3" ? 3 : text == "8" ? 8 : text == "12" ? 12 : kRingMaxWindow; }
+bool replayBucketShown(ReplayBucket b, int maxWindow) {
+    static constexpr int lowest[] = {25, 13, 9, 7, 5, 4, 3, 2, 1};   // HUD order, like the labels
+    return maxWindow >= kRingMaxWindow || lowest[int(b)] <= maxWindow;
+}
+int replayMaxWindow(const GdfwrFile& f, int preset) {
+    if (!f.fw || f.fw->stale || f.fw->header.options.maxWindow >= preset) return preset;
+    const bool stoppedEarly = std::any_of(f.fw->records.begin(), f.fw->records.end(), [](const fw::WindowRecord& r) { return r.freeSkipped(); });
+    return stoppedEarly ? f.fw->header.options.maxWindow : preset;
+}
 const char* replayBucketLabel(ReplayBucket b) {
     static const char* n[] = {"25+", "13-24", "9-12", "7-8", "5-6", "4", "3", "2", "1"};
     return n[int(b)];
@@ -73,6 +83,9 @@ uint32_t windowColor(double ticks) {
 }
 
 namespace {
+// v0.5.11: below 24 a window over the cap is stored as cap + 1. It is wider than every counted window, so a median may use it (the median of the capped numbers
+// is the capped median). Leaving it out would pull a section's number down towards its tight inputs.
+bool overLowCap(const ReplayRing& r) { return r.maxWindow < kRingMaxWindow && r.window > r.maxWindow; }
 double lowerMedian(std::vector<double> v) {   // of an even count: the smaller of the two middle values
     std::sort(v.begin(), v.end());
     return v[(v.size() - 1) / 2];
@@ -89,7 +102,7 @@ size_t levelCut(const std::vector<ReplayRing>& rings, const std::vector<size_t>&
         std::vector<double> side[2];
         for (size_t k = a; k < b; k++) {
             const ReplayRing& r = rings[at[k]];
-            if (r.known && !r.plus) side[k >= cut].push_back(ringFrames(r));
+            if (r.known && (!r.plus || overLowCap(r))) side[k >= cut].push_back(ringFrames(r));
         }
         if (side[0].size() < 3 || side[1].size() < 3) continue;
         const double m0 = lowerMedian(side[0]), m1 = lowerMedian(side[1]), step = std::abs(m1 - m0);
@@ -153,7 +166,7 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
                         const ReplayRing& r = rings[at[k]];
                         if (!r.known) continue;
                         known.push_back(ringFrames(r));
-                        if (!r.plus) exact.push_back(ringFrames(r));
+                        if (!r.plus || overLowCap(r)) exact.push_back(ringFrames(r));
                     }
                     // enough exact windows: their median. A very fast spam can have none (each window stops at its neighbour): then it is "at least".
                     const bool bound = exact.size() < 3;
@@ -161,10 +174,12 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
                     if (from.size() >= 3) {
                         const double median = lowerMedian(from);
                         const bool capped = rules.maxWindow > 0 && median > rules.maxWindow;
+                        const int cap = rings[at[a]].maxWindow;
+                        const bool overCap = cap < kRingMaxWindow && median > cap;   // the section itself is over the cap
                         SpamSection s;
                         s.player = uint8_t(player);
                         s.value = capped ? double(rules.maxWindow) : median;
-                        s.lowerBound = bound && !capped;
+                        s.lowerBound = (bound && !capped) || overCap;
                         s.firstTick = rings[at[a]].tick;
                         s.lastTick = rings[at[b - 1]].tick;
                         s.lo = *std::min_element(known.begin(), known.end());
@@ -172,7 +187,7 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
                         for (size_t k = a; k < b; k++) {
                             ReplayRing& r = rings[at[k]];
                             if (!r.known) continue;   // dead, unstable, not analysed: stays as it is
-                            if (r.plus && !bound && ringFrames(r) > median) continue;   // "at least 20" must not turn into 5
+                            if (r.plus && !overLowCap(r) && !bound && ringFrames(r) > median) continue;   // "at least 20" must not turn into 5
                             const bool decimal = s.value != std::floor(s.value) || r.frames > 0;
                             r.window = std::clamp(decimal ? fw::framesClass(s.value) : int(s.value), 1, 99);
                             r.width = s.value;
@@ -194,8 +209,9 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
     return out;
 }
 
-ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam) {
+ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam, int maxFrameWindow) {
     ReplayPlan p;
+    p.maxWindow = replayMaxWindow(f, maxFrameWindow);
     if (!f.macro.finalRun.exists || finalRunEvents(f.macro).empty()) { p.reason = "There is no macro to replay."; return p; }
     if (!f.analysis) p.note = "No analysis yet: the replay shows the macro only. Run Analyze for the window numbers.";
     else if (f.analysis->stale) p.note = "The analysis is STALE: the replay shows the macro only. Run Analyze again for the window numbers.";
@@ -209,6 +225,7 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam) {
         r.tick = e.editedTick;
         r.player = e.player;
         r.press = e.type == EventType::Press;
+        r.maxWindow = p.maxWindow;
         int a = k[e.player & 1]++;
         auto it = byClick.find({e.player, uint32_t(a / 2)});
         if (it != byClick.end()) {
@@ -231,6 +248,13 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam) {
                     r.frames = w.rtFrames;
                     r.ticks = w.window();
                     r.width = w.rtFrames;                // the precision readout is about real time, also below one frame
+                }
+                if (p.maxWindow < kRingMaxWindow && r.window > p.maxWindow) {   // v0.5.11: over the cap = "4+", "9+" or "13+"
+                    r.window = p.maxWindow + 1;
+                    r.plus = true;
+                    r.width = r.window;
+                    r.frames = 0;
+                    r.ticks = 0;
                 }
                 r.bucket = replayBucket(r.window);
             }
@@ -302,7 +326,10 @@ RingLook ringLook(const ReplayRing& r) {
     RingLook look;
     if (r.known) look.counted = look.visible = look.sound = true;
     else if (!r.insensitive) look.visible = true;  // grey "?"; release-insensitive "any" is invisible and silent
-    if (r.known && r.window > kRingMaxWindow) look.visible = look.sound = false;   // v0.4.6: more than 24 ticks: no ring (counted all the same)
+    if (r.known && r.window > r.maxWindow) {
+        look.visible = look.sound = false;                       // v0.4.6: over the cap: no ring
+        if (r.maxWindow < kRingMaxWindow) look.counted = false;  // v0.5.11: no counter line either, and not part of the precision readout
+    }
     return look;
 }
 

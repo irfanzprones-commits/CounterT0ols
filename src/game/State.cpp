@@ -94,12 +94,15 @@ gdfwr::SpamRules spamRules() {
     return r;
 }
 
+int maxFrameWindow() { return gdfwr::parseMaxFrameWindow(Mod::get()->getSettingValue<std::string>("max-frame-window")); }
+
 gdfwr::DifficultyRules difficultyRules() {
     auto* mod = Mod::get();
     gdfwr::DifficultyRules r;
     r.exponent = mod->getSettingValue<double>("difficulty-exponent");
     r.maxWindow = int(mod->getSettingValue<int64_t>("difficulty-max-window"));
     r.spam = spamRules();
+    r.frameCap = maxFrameWindow();
     return r;
 }
 

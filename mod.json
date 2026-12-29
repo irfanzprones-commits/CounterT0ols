@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.10-alpha.3",
+	"version": "v0.5.11",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -364,10 +364,22 @@
 			"min": 0,
 			"max": 500
 		},
+		"max-frame-window": {
+			"type": "string",
+			"name": "Max window to measure",
+			"description": "24 (default), 12, 8 or 3 ticks. Analyze stops testing a click as soon as it is shown to be wider than this (25+, 13+, 9+, 4+). Wider clicks get no ring and no difficulty weight, and the replay only shows the counter lines up to this size. A lower number applies to a saved result at once; after raising it, press Analyze again. Has no effect on the stop while \"Measure free clicks in full\" is on.",
+			"default": "24",
+			"one-of": [
+				"24",
+				"12",
+				"8",
+				"3"
+			]
+		},
 		"fw-measure-free": {
 			"type": "bool",
 			"name": "Measure free clicks in full",
-			"description": "A free click has more than 24 ticks of room (or more than the largest rated difficulty window, if that is set higher): it gets no ring and weighs nothing. OFF (default): Analyze stops as soon as a click is shown to be free and lists it with a +. ON: every free click is measured to its real width (up to about 100 more runs each). Turning it ON and pressing Analyze again measures only the skipped clicks when nothing else has changed.",
+			"description": "A free click has more room than \"Max window to measure\": it gets no ring and weighs nothing. OFF (default): Analyze stops as soon as a click is shown to be free and lists it with a +. ON: every free click is measured to its real width (up to about 100 more runs each). Turning it ON and pressing Analyze again measures only the skipped clicks when nothing else has changed.",
 			"default": false
 		},
 		"fw-prune-dead": {
@@ -444,7 +456,7 @@
 		"difficulty-max-window": {
 			"type": "int",
 			"name": "Difficulty: largest rated window",
-			"description": "Windows above this many ticks weigh nothing (24: everything on the 25+ line is ignored).",
+			"description": "Windows above this many ticks weigh nothing. \"Max window to measure\" is an upper limit on this: nothing wider than it weighs anything.",
 			"default": 24,
 			"min": 1,
 			"max": 99

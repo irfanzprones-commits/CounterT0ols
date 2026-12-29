@@ -221,6 +221,7 @@ void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) 
     static_assert(sizeof rulesKey == sizeof rules.exponent);
     std::memcpy(&rulesKey, &rules.exponent, sizeof rulesKey);
     rulesKey ^= uint64_t(rules.maxWindow) * 1099511628211ull;
+    rulesKey = (rulesKey ^ uint64_t(rules.frameCap)) * 1099511628211ull;
     for (int v : {int(rules.spam.on), rules.spam.maxGap, rules.spam.minInputs, rules.spam.maxWindow}) rulesKey = (rulesKey ^ uint64_t(v)) * 1099511628211ull;
     if (replay) {
         const uint64_t key = rulesKey ^ uint64_t(reinterpret_cast<uintptr_t>(st.replay.hud.data()));   // one display per playback
@@ -243,7 +244,7 @@ void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) 
     m_haveData = false;
     m_curve = {};
     if (!sameLevel) return;
-    const gdfwr::ReplayPlan plan = gdfwr::buildReplayPlan(*st.file, rules.spam);
+    const gdfwr::ReplayPlan plan = gdfwr::buildReplayPlan(*st.file, rules.spam, rules.frameCap);
     if (!plan.ok || !plan.numbers) return;
     m_curve = gdfwr::DifficultyCurve(plan.rings, rules);
     m_haveData = true;
@@ -271,15 +272,16 @@ void DifficultyHud::update(float dt) {
 }
 
 // ---- replay HUD --------------------------------------------------------------------------------------------------
-ReplayHud* ReplayHud::create(int levelTicks) {
+ReplayHud* ReplayHud::create(int levelTicks, int maxWindow) {
     auto r = new ReplayHud();
-    if (r->init(levelTicks)) { r->autorelease(); return r; }
+    if (r->init(levelTicks, maxWindow)) { r->autorelease(); return r; }
     delete r;
     return nullptr;
 }
-bool ReplayHud::init(int levelTicks) {
+bool ReplayHud::init(int levelTicks, int maxWindow) {
     if (!CCNode::init()) return false;
     m_levelTicks = levelTicks;
+    m_maxWindow = maxWindow;
     auto win = CCDirector::get()->getWinSize();
     for (int i = 0; i < gdfwr::kReplayBucketCount; i++)   // 25+ on top ... 1 at the bottom (9.4, v2: nine buckets)
         m_lines[size_t(i)] = this->makeCounter(gdfwr::replayBucketColor(gdfwr::ReplayBucket(i)));
@@ -364,6 +366,8 @@ void ReplayHud::showCounter(Counter& c, bool shown) {
 }
 void ReplayHud::refreshLine(int i) {   // from the top down, one row each
     this->setCounter(m_lines[size_t(i)], i, gdfwr::replayBucketLabel(gdfwr::ReplayBucket(i)), m_count[size_t(i)]);
+    // v0.5.11: the lines above the cap are hidden; the others stay where they are
+    this->showCounter(m_lines[size_t(i)], gdfwr::replayBucketShown(gdfwr::ReplayBucket(i), m_maxWindow));
 }
 void ReplayHud::refreshBelowOne() {
     // the row after "1"; the ms / Hz text moves down one row while it is there
@@ -836,7 +840,7 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
     }
     if (!a.warnings.empty() && a.summary.reliableClicks > 0)
         addWrapped("The recording warnings above do not change these numbers: every window was measured by replaying the level.");
-    if (auto const plan = gdfwr::buildReplayPlan(f, game::spamRules()); !plan.spam.empty()) {   // v0.5.8
+    if (auto const plan = gdfwr::buildReplayPlan(f, game::spamRules(), game::maxFrameWindow()); !plan.spam.empty()) {   // v0.5.8
         addWrapped("SPAM RULE: the replay rings and counters give a whole spam section one number. The totals above and the list below keep each input's own measured window.");
         auto num = [](double v) { return v == std::floor(v) ? std::to_string(int(v)) : gdfwr::fw::framesText(v); };
         for (auto const& s : plan.spam) {

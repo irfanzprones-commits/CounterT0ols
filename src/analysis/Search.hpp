@@ -137,6 +137,8 @@ struct SearchOptions {
     std::vector<uint32_t> idlePresses; // desync rule: presses (by seq) in a tap mode, whose release does nothing downstream (tapPresses count too)
     // FREE CLICKS. > 0: once the window that would be reported (raw primary piece, in real-time frames) is wider than this, the search stops extending it: the two ends are
     // still confirmed as usual, there are no repeats, the record says AtLeast and carries kFreeClickNote. 0 (the library default) = every window is measured in full.
+    // v0.5.11: the stop also applies inside the initial scan, not only when extending it (a coarse scan counts each clean gap as soon as both its runs are in, so that it
+    // can stop there too), and only the ENDS of a window over the limit are confirmed, however few ticks it has. Passing islands that were not reached are not looked for.
     int freeAbove = 0;
     // v0.5.10, COARSE-TO-FINE (0, 5, 10). > 1: the offsets +-step, +-2 step, ... and the two ends of the scan are run first. A gap between two neighbouring runs is then
     //   - NOT run and counted as passing, when both runs pass cleanly (no desync flag) and the press acts at once in both or in neither: SampleFlag::Assumed,
@@ -286,6 +288,8 @@ private:
     bool beginShipCheck(int tau);
     std::optional<int> nextConfirm() const;
     bool freeNow() const;                                          // is the window found so far already a free click (SearchOptions::freeAbove)?
+    void assumeCleanGaps();                                        // v0.5.11: coarse scan with a free limit: count every clean gap whose two runs are in
+    bool ranInside(int a, int b) const;                            // is any offset strictly between `a` and `b` already sampled (run or counted)?
     void buildRepeatQueue();
     void rawWindow(WindowRecord& w) const;
     int prefixSafeTick(const std::vector<InputEvent>& list) const;   // the first tick at which `list` can differ from the baseline's inputs (0 = unknown / not the baseline's list)
@@ -343,7 +347,9 @@ private:
     std::set<int> confirmed_;
     std::set<int> demoted_;                       // passed screening, failed the run to the end
     std::set<int> localTaus_;                     // v0.4.8: offsets whose deciding run was a local one (residualLocal): a pass among them is proven only until the next click
-    bool freeStop_ = false;                       // the extension was stopped because the click is free (taken back if a confirming run shrinks the window again)
+    bool freeStop_ = false;                       // the search was stopped because the click is free (taken back if a confirming run shrinks the window again)
+    bool cutScan_ = false;                        // v0.5.11: ... and it was stopped inside the initial scan, which is where it goes on if taken back
+    bool overCap_ = false;                        // v0.5.11: over a limit below 24 with nothing left to stop: only the ends were confirmed
     bool coarse_ = false;                         // v0.5.10: SearchOptions::coarseStep applies to this input
     bool refined_ = false;                        // the gaps of the coarse scan have been dealt with
     bool skippedGaps_ = false;                    // some gap between two failing runs was not run

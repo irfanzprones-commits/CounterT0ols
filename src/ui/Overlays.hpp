@@ -52,8 +52,8 @@ private:
 // Replay HUD (Part 9): bucket counters on the LEFT, precision readout BOTTOM LEFT, a ring at every action.
 class ReplayHud : public cocos2d::CCNode {
 public:
-    static ReplayHud* create(int levelTicks);
-    bool init(int levelTicks);
+    static ReplayHud* create(int levelTicks, int maxWindow = gdfwr::kRingMaxWindow);
+    bool init(int levelTicks, int maxWindow);
     void onAction(PlayLayer* pl, gdfwr::ReplayRing const& ring, cocos2d::CCPoint where);
     void clear();                // every ring that is on screen goes
     void resetAll();             // v0.4.8: the rings, the counters and the precision readout go back to the start of a playback
@@ -107,6 +107,7 @@ private:
     bool m_precisionDirty = false;   // computed once per frame in update(), not once per action
     cocos2d::CCLabelBMFont* m_precision = nullptr;
     int m_levelTicks = 0;
+    int m_maxWindow = gdfwr::kRingMaxWindow;   // v0.5.11: the counter lines above it are hidden
     PlayLayer* m_pl = nullptr;
     double m_clock = -1.0;   // v0.4.8: the level clock at the last frame; when it goes BACK the level was restarted and this display belongs to the run before
 };

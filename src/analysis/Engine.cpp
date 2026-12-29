@@ -36,6 +36,7 @@ OptionsSnapshot snapshotOf(const EngineOptions& o) {
     s.shipHorizon = s.shipRule ? std::clamp(o.shipHorizon, 12, 480) : 0;
     s.shipRange = s.shipRule ? std::clamp(o.shipRange, 1, 12) : 0;
     s.coarseStep = o.search.coarseStep > 1 ? o.search.coarseStep : 0;
+    s.maxWindow = o.maxFrameWindow;
     s.baselineReplays = std::max(2, o.baseline.replays);
     s.canaryEvery = o.canaryEvery;
     s.pruneDead = o.pruneDead;
@@ -313,7 +314,7 @@ void Engine::prepareSearch() {
         todo_.push_back(i);
     }
     // earlier results of the same measurement are kept
-    if (resume_ && resume_->inputs == inputs_ && resume_->header.baselineDigest == baseline_->digest() && resume_->header.options == store_.header.options) {
+    if (resume_ && resume_->inputs == inputs_ && resume_->header.baselineDigest == baseline_->digest() && store_.header.options.sameMeasurement(resume_->header.options)) {
         int kept = 0;
         for (const auto& r : resume_->records) {
             if (r.input >= inputs_.size() || !inRange(r.input)) continue;
@@ -328,10 +329,12 @@ void Engine::prepareSearch() {
         }
         if (kept) store_.notes.push_back(std::to_string(kept) + " windows were taken over from an earlier run of the same measurement.");
     }
-    if (carry_ && carry_->inputs == inputs_ && carry_->header.baselineDigest == baseline_->digest() && carry_->header.options == store_.header.options) {
+    if (carry_ && carry_->inputs == inputs_ && carry_->header.baselineDigest == baseline_->digest() && store_.header.options.sameMeasurement(carry_->header.options)) {
         int kept = 0;
         for (const auto& r : carry_->records) {
             if (r.input >= inputs_.size() || inRange(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq)) || oldDashPress(r)) continue;
+            // v0.5.11: a window that was stopped under a lower preset says nothing about this one, and it is outside the measured range: it is left out
+            if (r.freeSkipped() && framesClass(carry_->headlineTime(r).frames) <= (opt_.search.freeAbove > 0 ? opt_.search.freeAbove : 24)) continue;
             store_.records.push_back(r);
             kept++;
         }

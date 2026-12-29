@@ -43,6 +43,7 @@ struct EngineOptions {
     int desyncRange = 3;             // 1 .. 12: how far the check may move the next input, either way
     // v0.5.6 (THE SHIP RULE in Search.hpp; only with the Linked model and a simulator that reports the mode): a ship click that fails the normal run may be saved by
     // re-timing the inputs after it, and must then survive `shipHorizon` ticks. It takes the place of the desync check for those clicks.
+    int maxFrameWindow = 24;         // v0.5.11: the preset (24, 12, 8, 3), written into the result; the stop itself is search.freeAbove
     bool shipRule = false;
     int shipHorizon = 60;            // 12 .. 480 ticks (240 = one second)
     int shipRange = 3;               // 1 .. 12: how far a correcting input may be moved, either way

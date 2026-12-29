@@ -408,7 +408,7 @@ TEST(a_result_with_the_tap_rule_round_trips_and_is_canonical) {
     const auto r = tapResult();
     const auto bytes = serializeResult(r);
     CHECK_EQ(int(bytes[0]), int(kResultFormat));                         // the current format
-    CHECK_EQ(int(kResultFormat), 10);                                     // v0.4.15: every run, the grid test, the wave size; v0.4.8: the local half tick of the wave rule (v0.4.6: the wave rule and the partner offset of a sample)
+    CHECK_EQ(int(kResultFormat), 11);                                     // v0.4.15: every run, the grid test, the wave size; v0.4.8: the local half tick of the wave rule (v0.4.6: the wave rule and the partner offset of a sample)
     ResultStore back; std::string err;
     CHECK_MSG(parseResult(bytes.data(), bytes.size(), back, err), err);
     CHECK(sameStore(r, back) && newFieldsEqual(r, back));
@@ -444,7 +444,7 @@ TEST(a_file_of_format_2_has_no_tap_rule_and_is_read_unchanged) {
     CHECK_EQ(back.header.options.windowModel, int(WindowModel::Linked));   // the window model is in format 2
     CHECK(serializeResult(back) == serializeResult(beforeFormat6(r)));    // written again: the current format
     for (size_t n = 0; n < old.size(); n += (n < 300 ? 1 : 11)) CHECK_MSG(!parseResult(old.data(), n, back, err), "length " + std::to_string(n));
-    CHECK(serializeResult(r, 99) == cur && serializeResult(r, 0) == cur && serializeResult(r, 10) == cur);   // only 1 to 9 are layouts
+    CHECK(serializeResult(r, 99) == cur && serializeResult(r, 0) == cur && serializeResult(r, 11) == cur);   // only 1 to 10 are older layouts
     CHECK(serializeResult(r, 5)[0] == 5 && serializeResult(r, 5).size() < cur.size());                       // format 5 is an older layout now
     CHECK(serializeResult(r, 3)[0] == 3 && serializeResult(r, 3).size() < cur.size());                       // format 3 is an older layout now
     CHECK(serializeResult(r, 4)[0] == 4 && serializeResult(r, 4).size() < cur.size());                       // so is format 4 (no local half tick)

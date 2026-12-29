@@ -11,9 +11,9 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(GDFWR VERSION 0.5.10)
+project(GDFWR VERSION 0.5.11)
 # The pre-release tag (project() only takes numbers); mod.json says "v<number><tag>" and tests/syntax_check.sh checks that both agree. Empty = a release.
-set(GDFWR_VERSION_TAG "-alpha.3")
+set(GDFWR_VERSION_TAG "")
 
 # core/ is plain C++ (no Geode); game/ and ui/ talk to the game.
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)

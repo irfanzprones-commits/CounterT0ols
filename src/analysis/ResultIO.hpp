@@ -20,7 +20,8 @@ namespace gdfwr::fw {
 // Format 7 (v0.4.16) adds the desync rule (header options) and, per window, the tick of the input its downstream survival check moved. Formats 1 to 6 have neither.
 // Format 8 (v0.5.2) adds the time warp timeline of the baseline. Formats 1 to 7 are still read: their time warp is unknown.
 // Format 10 (v0.5.10) adds the coarse-search step (header options). Formats 1 to 9 are still read: every offset they list was run.
-inline constexpr uint16_t kResultFormat = 10;
+// Format 11 (v0.5.11) adds the max frame window preset (header options). Formats 1 to 10 are still read: they were made with 24.
+inline constexpr uint16_t kResultFormat = 11;
 
 // Writes the current format. `format` = 1, 2, 3 or 4 writes the older layouts (used by the tests to make an old file; a layout that lacks a field can only hold a result
 // that does not use it: format 1 only a strict result, formats 1 and 2 only a result made without the tap rule, formats 1 to 3 only a result made without the wave rule, formats 1 to 4 only a result made without its local half tick).

@@ -242,3 +242,79 @@ TEST(the_result_files_carry_the_difficulty) {
 }
 
 int main() { return runAllTests(); }
+
+// ---- v0.5.11: the max frame window preset ---------------------------------------------------------------------------
+TEST(max_window_preset_picks_the_counter_lines) {
+    CHECK_EQ(parseMaxFrameWindow("24"), 24);
+    CHECK_EQ(parseMaxFrameWindow("12"), 12);
+    CHECK_EQ(parseMaxFrameWindow("8"), 8);
+    CHECK_EQ(parseMaxFrameWindow("3"), 3);
+    CHECK_EQ(parseMaxFrameWindow(""), 24);
+    CHECK_EQ(parseMaxFrameWindow("16"), 24);      // no custom numbers
+    auto shown = [](int cap) {
+        std::string s;
+        for (int i = 0; i < kReplayBucketCount; i++)
+            if (replayBucketShown(ReplayBucket(i), cap)) s += std::string(replayBucketLabel(ReplayBucket(i))) + " ";
+        return s;
+    };
+    CHECK_EQ(shown(24), std::string("25+ 13-24 9-12 7-8 5-6 4 3 2 1 "));
+    CHECK_EQ(shown(12), std::string("9-12 7-8 5-6 4 3 2 1 "));
+    CHECK_EQ(shown(8), std::string("7-8 5-6 4 3 2 1 "));
+    CHECK_EQ(shown(3), std::string("3 2 1 "));
+}
+
+TEST(max_window_preset_hides_rings_and_takes_the_weight_away) {
+    const GdfwrFile f = level({{100, 2}, {200, 3}, {300, 4}, {400, 10}, {500, 20}, {600, 30}});
+    for (int cap : {24, 12, 8, 3}) {
+        const ReplayPlan plan = buildReplayPlan(f, {}, cap);
+        CHECK_EQ(plan.maxWindow, cap);
+        DifficultyRules rules;
+        rules.maxWindow = 99;          // a larger difficulty setting cannot get past the preset
+        rules.frameCap = cap;
+        for (const ReplayRing& r : plan.rings) {
+            if (!r.known) continue;
+            const RingLook look = ringLook(r);
+            const bool over = r.window > cap;
+            CHECK(look.visible == !over && look.sound == !over);
+            CHECK(look.counted == (!over || cap == 24));      // at 24 the 25+ line still counts
+            CHECK((difficultyWeight(r, rules) > 0) == !over);
+            if (over && cap < 24) CHECK(r.window == cap + 1 && r.plus);
+        }
+        CHECK_EQ(DifficultyCurve(plan.rings, rules).ratedInputs(), cap == 24 ? 5 : cap == 12 ? 4 : cap == 8 ? 3 : 2);
+    }
+}
+
+TEST(max_window_of_a_result_that_stopped_early_cannot_be_raised_without_analysing_again) {
+    GdfwrFile f = level({{100, 2}, {200, 9}});
+    fw::ResultStore r;
+    r.header.options.maxWindow = 8;
+    r.records.resize(1);
+    f.fw = r;
+    CHECK_EQ(replayMaxWindow(f, 24), 24);            // nothing was stopped: measured in full, any preset applies
+    f.fw->records[0].note = fw::kFreeClickNote;
+    CHECK_EQ(replayMaxWindow(f, 24), 8);
+    CHECK_EQ(replayMaxWindow(f, 12), 8);
+    CHECK_EQ(replayMaxWindow(f, 3), 3);              // lowering applies at once
+    CHECK_EQ(buildReplayPlan(f, {}, 24).maxWindow, 8);
+}
+
+TEST(max_window_spam_section_reads_the_capped_median_of_the_full_one) {
+    // the section is the first six inputs, 2 3 10 10 10 10: its median is 10, over the cap, although two inputs are tight
+    std::vector<Click> clicks;
+    int t = 100;
+    for (int w : {2, 3, 10, 10, 10, 10, 10}) { clicks.push_back({t, w}); t += 16; }
+    GdfwrFile f = level(clicks);
+    for (auto& c : f.analysis->clicks) c.in.stopEarly = c.in.stopLate = StopReason::Death;   // exact windows, both edges found
+    SpamRules spam;
+    spam.minInputs = 6;
+    const ReplayPlan full = buildReplayPlan(f, spam, 24);
+    CHECK(!full.rings[0].known || full.rings[0].window == 10);
+    for (int cap : {12, 8, 3}) {
+        const ReplayPlan low = buildReplayPlan(f, spam, cap);
+        CHECK_EQ(full.rings.size(), low.rings.size());
+        for (size_t i = 0; i < full.rings.size(); i++) {
+            if (!full.rings[i].known) continue;
+            CHECK_EQ(low.rings[i].window, std::min(full.rings[i].window, cap + 1));
+        }
+    }
+}

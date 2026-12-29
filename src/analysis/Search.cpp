@@ -215,13 +215,30 @@ void InputSearch::refineScan() {
     for (auto it = anchors.begin(); std::next(it) != anchors.end(); ++it) {
         const int a = *it, b = *std::next(it);
         if (b - a <= 1) continue;
-        if (inferable(a, b)) { assume(a, b); continue; }
-        if (!pass_.contains(a) && !pass_.contains(b)) { skippedGaps_ = true; continue; }
+        const bool touched = ranInside(a, b);        // v0.5.11: counted early (assumeCleanGaps), or run again after that was taken back
+        if (!touched && inferable(a, b)) { assume(a, b); continue; }
+        if (!touched && !pass_.contains(a) && !pass_.contains(b)) { skippedGaps_ = true; continue; }
         // the fail edge is in here: tick by tick, from the recorded tick outwards
-        if (a >= 0) for (int t = a + 1; t < b; t++) queue.push_back(t);
-        else for (int t = b - 1; t > a; t--) queue.push_back(t);
+        if (a >= 0) { for (int t = a + 1; t < b; t++) if (!samples_.count(t)) queue.push_back(t); }
+        else { for (int t = b - 1; t > a; t--) if (!samples_.count(t)) queue.push_back(t); }
     }
     scanQueue_.insert(scanQueue_.end(), queue.begin(), queue.end());
+}
+
+bool InputSearch::ranInside(int a, int b) const {
+    const auto it = samples_.upper_bound(a);
+    return it != samples_.end() && it->first < b;
+}
+
+// v0.5.11. The same gaps that refineScan() would count, counted as soon as both of their runs are in (the anchors of a coarse scan are all known from the start, so
+// no later run falls inside such a gap). Only used with a free limit: it lets the scan stop before the remaining anchors are run.
+void InputSearch::assumeCleanGaps() {
+    std::set<int> anchors(scanQueue_.begin(), scanQueue_.end());
+    anchors.insert(0);
+    for (auto it = anchors.begin(); std::next(it) != anchors.end(); ++it) {
+        const int a = *it, b = *std::next(it);
+        if (b - a > 1 && !ranInside(a, b) && inferable(a, b)) assume(a, b);
+    }
 }
 
 bool InputSearch::revalidate() {
@@ -728,6 +745,11 @@ std::optional<Query> InputSearch::next() {
                 phase_ = Phase::Scan;
                 break;
             case Phase::Scan:
+                // v0.5.11: already over the limit with scan runs still to make: none of them is made
+                if (opt_.freeAbove > 0 && (scanPos_ < scanQueue_.size() || (coarse_ && !refined_))) {
+                    if (coarse_ && !refined_) assumeCleanGaps();
+                    if (freeNow()) { freeStop_ = cutScan_ = true; phase_ = Phase::Confirm; break; }
+                }
                 if (scanPos_ < scanQueue_.size()) { pending_ = screenQuery(scanQueue_[scanPos_++]); return pending_; }
                 if (coarse_ && !refined_) { refineScan(); break; }
                 // the scan is complete: decide which sides are extended
@@ -737,7 +759,7 @@ std::optional<Query> InputSearch::next() {
                     const int cand = outer + step;
                     const bool inReach = s == 0 ? cand >= reachEarly_ : cand <= reachLate_;
                     auto it = screen_.find(outer);
-                    ext_[s].active = outer != 0 && inReach && it != screen_.end() && it->second.pass();
+                    ext_[s].active = outer != 0 && inReach && it != screen_.end() && it->second.pass() && !demoted_.count(outer);
                     ext_[s].next = cand;
                     if (coarse_ && ext_[s].active) {
                         if (!(it->second.pass() && !(samples_.at(outer).flags & SampleFlag::Desync))) { ext_[s].from = outer; ext_[s].fine = true; ext_[s].farTau.reset(); }
@@ -761,9 +783,14 @@ std::optional<Query> InputSearch::next() {
             }
             case Phase::Confirm:
                 if (coarse_ && revalidate()) { pending_ = screenQuery(redo_[redoPos_++]); return pending_; }
-                if (freeStop_ && !freeNow()) { phase_ = Phase::Extend; break; }   // a confirming run shrank the window: it is measured further after all
+                if (freeStop_ && !freeNow()) {   // a confirming run shrank the window: it is measured further after all
+                    phase_ = cutScan_ ? Phase::Scan : Phase::Extend;
+                    freeStop_ = cutScan_ = false;
+                    break;
+                }
                 if (opt_.horizon != HorizonPolicy::Screen)
                     if (auto t = nextConfirm()) { pending_ = chosenQuery(*t, true, false); return pending_; }
+                overCap_ = !freeStop_ && opt_.freeAbove > 0 && opt_.freeAbove < kDesyncLabelTicks && freeNow();
                 buildRepeatQueue();
                 phase_ = Phase::Repeat;
                 break;
@@ -924,10 +951,13 @@ bool InputSearch::freeNow() const {
 
 std::optional<int> InputSearch::nextConfirm() const {
     std::set<int> cand;
+    const bool free = opt_.freeAbove > 0 && freeNow();
     for (const auto& p : pass_.pieces()) {
         // the desync and ship rules tell clean ticks from the others, so every pass of a small piece is run to the end
-        const bool all = opt_.horizon == HorizonPolicy::Thorough || dashPress() || p.ticks() <= opt_.confirmSmall ||
-                         ((opt_.desync || ship_) && next_ != kNoInput && p.ticks() <= kDesyncLabelTicks);
+        // v0.5.11: a window over the free limit gets no ring, so only its ends are confirmed, however short it is under a low limit
+        const bool over = free && p.contains(0);
+        const bool all = opt_.horizon == HorizonPolicy::Thorough || dashPress() || (!over && (p.ticks() <= opt_.confirmSmall ||
+                         ((opt_.desync || ship_) && next_ != kNoInput && p.ticks() <= kDesyncLabelTicks)));
         if (all) for (int t = p.lo; t <= p.hi; t++) cand.insert(t);
         else { cand.insert(p.lo); cand.insert(p.hi); }
     }
@@ -938,7 +968,7 @@ std::optional<int> InputSearch::nextConfirm() const {
 void InputSearch::buildRepeatQueue() {
     repeatQueue_.clear();
     repeatPos_ = 0;
-    if (opt_.repeats <= 0 || freeStop_) return;
+    if (opt_.repeats <= 0 || freeStop_ || overCap_) return;
     std::set<int> taus;
     for (const auto& p : pass_.pieces()) {
         // each edge pass with the sample just outside it (explicitly paired: for a piece of one tick lo == hi, so the side cannot be inferred from the value)
@@ -1126,8 +1156,9 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
     };
     bool unresolved = false;
     if (primary) {
-        w.limitEarly = sideEnd(primary->lo - 1, freeStop_ && ext_[0].active ? Limit::RangeCap : limitEarly_, unresolved);
-        w.limitLate = sideEnd(primary->hi + 1, freeStop_ && ext_[1].active ? Limit::RangeCap : limitLate_, unresolved);
+        // a side that was not tested although it could have been: the search stopped there because the click is free
+        w.limitEarly = sideEnd(primary->lo - 1, freeStop_ && primary->lo - 1 >= reachEarly_ ? Limit::RangeCap : limitEarly_, unresolved);
+        w.limitLate = sideEnd(primary->hi + 1, freeStop_ && primary->hi + 1 <= reachLate_ ? Limit::RangeCap : limitLate_, unresolved);
     }
     // the total passing time is exact when no piece touches a limit
     w.totalExact = true;
@@ -1176,7 +1207,7 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
         for (const std::string& t : {said(primary->lo - 1, "early"), said(primary->hi + 1, "late")})
             if (!t.empty()) w.note += (w.note.empty() ? "" : "; ") + t;
     }
-    if (freeStop_) w.note += (w.note.empty() ? "" : "; ") + std::string(kFreeClickNote);
+    if (freeStop_ || overCap_) w.note += (w.note.empty() ? "" : "; ") + std::string(kFreeClickNote);
     return w;
 }
 

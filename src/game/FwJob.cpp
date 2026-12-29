@@ -61,8 +61,9 @@ FwSettings readFwSettings() {
     o.canaryEvery = clampInt(m->getSettingValue<int64_t>("fw-canary-every"), 0, 500);
     o.pruneDead = m->getSettingValue<bool>("fw-prune-dead");
     o.maxTrials = uint64_t(std::max<int64_t>(0, m->getSettingValue<int64_t>("fw-max-trials")));
-    // free clicks: skipped unless asked for. The limit is the widest window that still gets a ring or a difficulty weight
-    o.search.freeAbove = m->getSettingValue<bool>("fw-measure-free") ? 0 : std::max(gdfwr::kRingMaxWindow, difficultyRules().maxWindow);
+    // free clicks: skipped unless asked for. v0.5.11: the limit is the preset "max-frame-window", which also caps the rings, counter lines and difficulty weights
+    o.maxFrameWindow = maxFrameWindow();
+    o.search.freeAbove = m->getSettingValue<bool>("fw-measure-free") ? 0 : o.maxFrameWindow;
     o.baseline.replays = clampInt(m->getSettingValue<int64_t>("fw-baseline-replays"), 2, 5);
     s.realPlaybackRequired = m->getSettingValue<std::string>("fw-proof") != "self-consistent";
     s.tracePlayback = m->getSettingValue<bool>("trace-playback");
@@ -196,7 +197,8 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
     if (!m_opt.baselineOnly && m_file.fw && !suspect && (!m_file.fw->complete || measureSkipped)) {
         m_resumedWindows = 0;
         for (auto const& r : m_file.fw->records)
-            if ((r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast) && !(measureSkipped && r.freeSkipped())) m_resumedWindows++;
+            if ((r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast) && !(measureSkipped && r.freeSkipped()) &&
+                !(r.freeSkipped() && gdfwr::fw::framesClass(m_file.fw->headlineTime(r).frames) <= m_opt.search.freeAbove)) m_resumedWindows++;
         if (m_resumedWindows > 0) e->resumeFrom(*m_file.fw);
     }
     return e;

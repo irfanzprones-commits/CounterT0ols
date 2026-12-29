@@ -1,3 +1,13 @@
+# 0.5.11 - Max window to measure
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
+- **New setting** "Max window to measure" (`max-frame-window`): 24 (default), 12, 8 or 3.
+- **Analyze stops earlier.** A click shown to be wider than the preset is listed as 25+, 13+, 9+ or 4+. The stop now also applies inside the first scan (full and coarse), and only the two ends of such a window are confirmed. Passing islands that were not reached are not looked for.
+- **Rings and difficulty.** Nothing wider than the preset gets a ring, a sound or a difficulty weight. "Difficulty: largest rated window" can lower that limit, not raise it.
+- **Replay counters.** 24: all lines. 12: up to 9-12. 8: up to 7-8. 3: the lines 3, 2 and 1 (and "<1"). Below 24 the hidden clicks are also left out of the precision readout.
+- **Lowering the preset** applies to a saved result at once. **Raising it** after an Analyze that stopped early keeps the lower limit until you Analyze again; an unfinished result only re-measures the clicks that were stopped.
+- **Free clicks: Full** still measures every click to its real width.
+- **Result format 11** (records the preset). Older results are read as 24; versions before 0.5.11 cannot read the analysis of a file saved by this one.
+
 # 0.5.10-alpha.3 - Use Practice Mode: the checkpoint run starts like the baseline
 **Not run in Geometry Dash** (Geode-free suites, including a fake game that reproduces the report; glue syntax check against stubs).
 - **The report.** With Use Practice Mode on, every trial still started at 0%: the run that makes the checkpoints did not repeat the baseline at tick 0 or 1 (rotation, hit box or vehicle), 3 times.

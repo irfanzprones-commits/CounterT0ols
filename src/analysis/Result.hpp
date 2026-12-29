@@ -155,10 +155,14 @@ struct OptionsSnapshot {          // every setting that can change a result
     bool shipRule = false;        // the ship rule (v0.5.6, Search.hpp). Files of format 1 to 8 were made without it.
     int shipHorizon = 0, shipRange = 0;   // its survival time and correction range; 0 with the rule off
     int coarseStep = 0;           // v0.5.10: coarse-to-fine step, 0 = every offset run. Files of format 1 to 9 were made without it.
+    int maxWindow = 24;           // v0.5.11: the "max window to measure" preset (24, 12, 8, 3). Files of format 1 to 10 were made with 24.
     int baselineReplays = 2, canaryEvery = 40;
     bool pruneDead = true, requireRealPlayback = false;
     uint64_t maxTrials = 0;
     bool operator==(const OptionsSnapshot&) const = default;
+    // v0.5.11: may windows of a run made with `o` be continued with these options? The preset only says where a wide search stops (a window stopped under a lower
+    // one is measured again, Engine.cpp), so it does not have to be the same.
+    bool sameMeasurement(const OptionsSnapshot& o) const { OptionsSnapshot a = *this; a.maxWindow = o.maxWindow; return a == o; }
 };
 
 struct ResultHeader {

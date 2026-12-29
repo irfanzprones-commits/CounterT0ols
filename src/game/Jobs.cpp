@@ -80,7 +80,7 @@ std::vector<geode::Ref<cocos2d::CCNode>> s_huds;
 bool startReplay(PlayLayer* pl, std::string& err) {
     auto& S = State::get();
     if (!S.file) { err = "No recording is open."; return false; }
-    auto plan = gdfwr::buildReplayPlan(*S.file, spamRules());
+    auto plan = gdfwr::buildReplayPlan(*S.file, spamRules(), maxFrameWindow());
     if (!plan.ok) { err = plan.reason; return false; }
     // v0.4.7: a playback that is still tracked, and any ring display left over from an earlier one, end HERE. `S.replay = ReplayState{}` below drops the Ref to the old
     // HUD, but the HUD is still a child of the UI layer and keeps drawing its rings in the new attempt (the "ring showing after Replay" report).
@@ -121,7 +121,7 @@ bool startReplay(PlayLayer* pl, std::string& err) {
     else
         S.trace = gdfwr::RealTrace{};
     probeRealArm();          // v0.4.4: the recorder of the collision machinery (setting "probe-enabled"); it only reads the game
-    auto* hud = ui::ReplayHud::create(gdfwr::realTimeLevelTicks(*S.file));   // v0.5.2: an attempt lasts this long in real time
+    auto* hud = ui::ReplayHud::create(gdfwr::realTimeLevelTicks(*S.file), S.replay.plan.maxWindow);   // v0.5.2: an attempt lasts this long in real time
     hud->setID(std::string(kReplayHudId));
     pl->m_uiLayer->addChild(hud, 98);   // under the Difficulty % (99), so that no ring covers it
     S.replay.hud = hud;

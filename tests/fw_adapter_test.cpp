@@ -27,7 +27,7 @@
 
 // ---- link stubs for the UI pieces Jobs.cpp refers to (never used here) ----
 namespace gdfwr::ui {
-ReplayHud* ReplayHud::create(int) { return nullptr; }
+ReplayHud* ReplayHud::create(int, int) { return nullptr; }
 void ReplayHud::onAction(PlayLayer*, gdfwr::ReplayRing const&, cocos2d::CCPoint) {}
 }  // namespace gdfwr::ui
 
@@ -1709,6 +1709,40 @@ static void testTheJobRunsTheGridTestFromItsSettings() {
     std::filesystem::remove_all(dir);
 }
 
+// v0.5.11: the setting "max-frame-window" reaches the search limit and the stored result.
+static void testTheMaxWindowSettingReachesTheSearchAndTheResult() {
+    auto& S = G::State::get();
+    auto dir = scratchDir("gdfwr_max_window_test");
+    geode::Mod::stubBools()["probe-enabled"] = false;
+    const auto file = jobFile(1100);
+    for (const int cap : {24, 12, 8, 3}) {
+        geode::Mod::stubStrings()["max-frame-window"] = std::to_string(cap);
+        G::FwSettings st = G::readFwSettings();
+        CHECK_EQ(st.engine.maxFrameWindow, cap);
+        CHECK_EQ(st.engine.search.freeAbove, cap);
+        st.minSliceMs = 0.0;
+        st.tracePlayback = false;
+        st.engine.baseline.requireRealPlayback = false;
+        FakeGame game;
+        S.sim.begin(); S.stepMode = G::StepMode::Direct; S.cfg = {}; S.cfgBase = {};
+        G::FwAnalysisJob job(&game, file, st);
+        for (int i = 0; i < 100000 && !job.pump(0.0); i++) {}
+        CHECK(job.finished());
+        const auto saved = job.takeFile();
+        CHECK(saved.fw && saved.fw->header.options.maxWindow == cap);
+        CHECK_EQ(buildReplayPlan(saved, {}, cap).maxWindow, cap);
+        S.sim.end();
+    }
+    geode::Mod::stubBools()["fw-measure-free"] = true;   // "full" still measures everything; the preset is recorded all the same
+    CHECK_EQ(G::readFwSettings().engine.search.freeAbove, 0);
+    CHECK_EQ(G::readFwSettings().engine.maxFrameWindow, 3);
+    geode::Mod::stubBools().erase("fw-measure-free");
+    geode::Mod::stubStrings()["max-frame-window"] = "";
+    geode::Mod::stubBools()["probe-enabled"] = true;
+    std::filesystem::current_path(std::filesystem::temp_directory_path());
+    std::filesystem::remove_all(dir);
+}
+
 // Both ways of the job fail against a real playback that finished the level, so the probe lays the macro in every set-up next to it, tick by tick. In this game only a rebuilt active-object list (from tick
 // 150 on the player is higher without one) follows the real playback; the probe finds that, saves it for the level, and the next analysis of the macro uses it.
 static void testTheProbeComparesWithTheRealPlaybackThatFinishedTheLevelAndAdoptsTheSetUpThatEqualsIt() {
@@ -2700,6 +2734,7 @@ int main() {
     testTheRealRecorderTakesASecondWindowAroundOneTick();
     testASavePointKeepsTheFinishedWindowsAfterOneMorePump();
     testTheJobRunsTheGridTestFromItsSettings();
+    testTheMaxWindowSettingReachesTheSearchAndTheResult();
     testARestartThatKeepsSomethingOfACheckpointIsDoneAgain();
     testTheStatusTextMovesInsideALongRun();
     testTheAntiCheatCheckIsMarkedAsPassedAndNoHazardStaysHidden();

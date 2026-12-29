@@ -4,6 +4,8 @@
 #include <map>
 #include <tuple>
 
+#include "Metrics.hpp"   // kRingMaxWindow
+
 namespace gdfwr {
 
 std::vector<fw::InputEvent> inputsFromActions(const std::vector<Action>& a) {
@@ -129,6 +131,8 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
             const bool pressTap = tapAt(pressIdx), relTap = tapAt(relIdx) && !rout;
             if (rin) fillWindow(c.in, *rin, false);
             if (rout) fillWindow(c.out, *rout, true);
+            // v0.5.11: a release stopped early under a low cap has both sides open because the search stopped, not because nothing limits it: it stays "N+"
+            if (rout && r.header.options.maxWindow < kRingMaxWindow && rout->freeSkipped()) c.out.releaseInsensitive = false;
             if (relIdx < 0) { c.out.analysed = true; c.out.na = true; }     // undefined: the run ends while holding
             else if (relTap) { c.out.analysed = true; c.out.releaseInsensitive = true; c.out.notMeasured = true; }   // not measured: no ring, no count, no number
 
