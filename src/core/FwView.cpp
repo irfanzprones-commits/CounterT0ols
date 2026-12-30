@@ -4,7 +4,8 @@
 #include <map>
 #include <tuple>
 
-#include "Metrics.hpp"   // kRingMaxWindow
+#include "Metrics.hpp"
+#include "analysis/Search.hpp"   // kRingMaxWindow
 
 namespace gdfwr {
 
@@ -203,6 +204,11 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
                       "off for the rest of the level. Such an offset is judged until the NEXT click of the same player has acted (marked 'local' in the exports and listed in the note of the window), "
                       "not to the end of the level, so the window is what the click itself allows and does not shrink to the tightest place far later in the level. Every other offset is a run to "
                       "the end. The setting 'Wave: judge the leftover half tick until the next click' turns this off.");
+    if (r->header.options.waveRetime)
+        out.push_back("WAVE RE-TIMING: a wave that turns at the floor and at the ceiling cannot make one turn earlier and keep the later ones: it reaches the next wall earlier too. A moved "
+                      "wave click that fails is tried again with the later wave clicks moved, and counts when the wave is then still alive for the next " + std::to_string(fw::kWaveRetimeTurns) +
+                      " clicks after its partner. The window is the ticks at which the turn can be made with the clicks before it as recorded. Such a tick is flagged DESYNC and the note "
+                      "of its window says how far the later clicks moved. It does not mean that the level can be finished from there. The setting 'Wave: keep the height when a click moves' turns this off.");
     if (r->header.options.shipRule)
         out.push_back("SHIP RULE: the ship has momentum, so a click that is moved leaves it higher or lower than recorded. A moved ship click that fails with the rest of the recording "
                       "unchanged is tried again with the next inputs re-timed by a few ticks, and counts when the ship is then still alive " + std::to_string(r->header.options.shipHorizon) +

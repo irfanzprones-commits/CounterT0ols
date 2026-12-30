@@ -1,3 +1,14 @@
+# 0.5.11-alpha.2 - wave rule: a loose wave in a narrow gap no longer reads 1
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs). The numbers below are from the toy game.
+- **The report.** Big wave in a one-block gap, flown as wide as the gap: every click read 1 at 1x, 2x, 3x and 4x.
+- **Cause.** A turn made earlier peaks lower, so the wave also reaches the OTHER wall earlier. With the later clicks fixed it dies there. Moving only the partner cannot repair this: the move that returns to the recorded path is the one the wave rule already made (the same offset), and it crosses the wall for the same reason. Leaving the partner where it was reads 1 too.
+- **Fixed (wave re-timing, part of the wave rule).** A wave click that fails is flown again with the LATER wave clicks moved, and counts when the wave is still alive up to the third click after its partner. Every such pass is a real run of the simulator.
+- **In the toy.** Full-height wave, 20 units of free travel: 1x 15, 2x 12, 3x 10, 4x 8 ticks. A search over every tick of the next four clicks gives the same numbers.
+- **What the number means now.** The ticks at which this turn can be made, with the clicks before it as recorded and the clicks after it adjusted. These ticks are marked DESYNC: the recording does not hold after them, and it is not shown that the level can be finished from there.
+- **Limits.** Only a few moves of the later clicks are tried, so a window can still be too narrow. The last clicks before the level ends, or before the wave ends, can read lower: there is little left to re-time.
+- **Analyze again.** Result format 12; an unfinished older result is not continued. Versions before this one cannot read the analysis of a file saved by this one.
+- **Cost.** More runs per wave click that fails (about 2x in the toy's full-height wave).
+
 # 0.5.11 - Max window to measure
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs).
 - **New setting** "Max window to measure" (`max-frame-window`): 24 (default), 12, 8 or 3.

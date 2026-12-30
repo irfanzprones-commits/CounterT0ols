@@ -37,6 +37,9 @@ struct EngineOptions {
     // judged until the next click of the player instead of to the end of the level, so it reads what the click itself allows, not the tightest place far later in the level.
     // Off = the wave rule of 0.4.6 and 0.4.7 (every pass a real run to the end).
     bool waveLocal = false;
+    // v0.5.11-alpha.2 (WAVE RE-TIMING in Search.hpp; only with the wave rule applied): a wave click that fails with the later clicks fixed is flown again with them
+    // re-timed. Off = the window needs the later clicks as recorded (moved by at most the other rules).
+    bool waveRetime = false;
     // v0.4.16 (THE DESYNC RULE in Search.hpp): the downstream survival check, in every mode. An offset whose click survives but whose later recorded ticks do not is counted
     // and marked as a desync tick. It takes the place of waveLocal. Needs no mode; with a simulator that reports it, the release of a tap is skipped as a downstream input.
     bool desyncRule = false;

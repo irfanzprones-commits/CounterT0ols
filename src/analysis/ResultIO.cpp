@@ -44,6 +44,7 @@ void putOptions(gdfwr::ByteWriter& w, const OptionsSnapshot& o, uint16_t format)
     if (format >= 9) { w.u8(o.shipRule); w.i32(o.shipHorizon); w.i32(o.shipRange); }
     if (format >= 10) w.i32(o.coarseStep);
     if (format >= 11) w.i32(o.maxWindow);
+    if (format >= 12) w.u8(o.waveRetime);
 }
 void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     for (int* v : {&o.scanRange, &o.extendMax, &o.screenHorizon, &o.rejoinTicks, &o.confirmSmall, &o.repeats, &o.horizonPolicy, &o.baselineReplays, &o.canaryEvery}) *v = r.i32();
@@ -57,6 +58,7 @@ void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     if (format >= 9) { o.shipRule = r.u8() != 0; o.shipHorizon = r.i32(); o.shipRange = r.i32(); }
     if (format >= 10) o.coarseStep = r.i32();
     o.maxWindow = format >= 11 ? r.i32() : 24;
+    o.waveRetime = format >= 12 && r.u8() != 0;
 }
 
 }  // namespace
@@ -163,6 +165,7 @@ bool parseResult(const uint8_t* data, size_t size, ResultStore& out, std::string
     if (h.options.waveRule && h.options.windowModel != int(WindowModel::Linked)) return bad("the wave rule is on although the window model is not linked");
     if (h.options.waveLocal && !h.options.waveRule) return bad("the local half tick is on although the wave rule is not");
     if (h.options.waveSize && !h.options.waveRule) return bad("the wave size is on although the wave rule is not");
+    if (h.options.waveRetime && !h.options.waveRule) return bad("wave re-timing is on although the wave rule is not");
     const uint32_t nr = r.count(60);
     s.records.reserve(nr);
     for (uint32_t i = 0; i < nr && r.ok(); i++) {
@@ -350,7 +353,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
          ", \"rejoinTicks\": " + std::to_string(p.rejoinTicks) + ", \"confirmSmall\": " + std::to_string(p.confirmSmall) + ", \"repeats\": " + std::to_string(p.repeats) +
          ", \"horizonPolicy\": " + std::to_string(p.horizonPolicy) + ", \"baselineReplays\": " + std::to_string(p.baselineReplays) + ", \"canaryEvery\": " + std::to_string(p.canaryEvery) +
          ", \"pruneDead\": " + (p.pruneDead ? "true" : "false") + ", \"requireRealPlayback\": " + (p.requireRealPlayback ? "true" : "false") + ", \"maxTrials\": " + std::to_string(p.maxTrials) +
-         ", \"windowModel\": " + esc(windowModelName(WindowModel(p.windowModel))) + ", \"tapRule\": " + (p.tapRule ? "true" : "false") + ", \"waveRule\": " + (p.waveRule ? "true" : "false") + ", \"waveLocal\": " + (p.waveLocal ? "true" : "false") + ", \"waveSize\": " + (p.waveSize ? "true" : "false") + ", \"desyncRule\": " + (p.desyncRule ? "true" : "false") + ", \"desyncRange\": " + std::to_string(p.desyncRange) +
+         ", \"windowModel\": " + esc(windowModelName(WindowModel(p.windowModel))) + ", \"tapRule\": " + (p.tapRule ? "true" : "false") + ", \"waveRule\": " + (p.waveRule ? "true" : "false") + ", \"waveLocal\": " + (p.waveLocal ? "true" : "false") + ", \"waveSize\": " + (p.waveSize ? "true" : "false") + ", \"waveRetime\": " + (p.waveRetime ? "true" : "false") + ", \"desyncRule\": " + (p.desyncRule ? "true" : "false") + ", \"desyncRange\": " + std::to_string(p.desyncRange) +
          ", \"shipRule\": " + (p.shipRule ? "true" : "false") + ", \"shipHorizon\": " + std::to_string(p.shipHorizon) + ", \"shipRange\": " + std::to_string(p.shipRange) +
          ", \"coarseStep\": " + std::to_string(p.coarseStep) + ", \"maxWindow\": " + std::to_string(p.maxWindow) + "},\n";
     o += "  \"run\": {\"startedUtc\": " + std::to_string(h.startedUtc) + ", \"finishedUtc\": " + std::to_string(h.finishedUtc) + ", \"trials\": " + std::to_string(h.trials) +

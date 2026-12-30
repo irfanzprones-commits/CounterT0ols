@@ -298,6 +298,15 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
         partnerHiTick_ = base_.endTick;
         for (size_t j = partner_ + 1; j < inputs_.size(); j++)
             if (inputs_[j].player == e.player) { partnerHiTick_ = inputs_[j].tick - 1; localHorizonTick_ = inputs_[j].tick; break; }
+        if (opt_.waveRetime && inWave(e.seq) && inWave(inputs_[partner_].seq)) {
+            waveRetime_ = true;
+            for (size_t j = partner_ + 1; j < inputs_.size(); j++) {
+                if (inputs_[j].player != e.player) continue;
+                const bool fixed = std::find(opt_.noPartner.begin(), opt_.noPartner.end(), inputs_[j].seq) != opt_.noPartner.end();
+                if (fixed || !inWave(inputs_[j].seq)) { waveStop_ = j; break; }
+                waveFollow_.push_back(j);
+            }
+        }
     }
     if (dash_ && isPress_) {
         const size_t rel = pairedRelease(inputs_, index_);
@@ -426,6 +435,10 @@ Query InputSearch::chosenQuery(int tau, bool confirm, bool repeat) const {
     if (it != chosen_.end()) q.partnerTau = it->second;
     if (const auto d = desyncShift_.find(tau); d != desyncShift_.end()) { q.desync = true; q.nextShift = d->second; q.partnerTau = kPartnerSameAsTau; }
     if (const auto s = shipMoves_.find(tau); s != shipMoves_.end()) { q.ship = true; q.nextShift = s->second[0]; q.fix1 = s->second[1]; q.fix2 = s->second[2]; }
+    if (const auto w = waveMoves_.find(tau); w != waveMoves_.end()) {
+        q.desync = q.wave = true; q.partnerTau = kPartnerSameAsTau;
+        q.nextShift = w->second[0]; q.fix1 = w->second[1]; q.fix2 = w->second[2];
+    }
     return q;
 }
 
@@ -466,7 +479,13 @@ bool InputSearch::diesTheSame(int tau, int shift) const {
 }
 
 void InputSearch::noteFailure(const Query& q, const Outcome& o) {
-    if ((next_ == kNoInput && !dashPress()) || o.pass() || o.verdict == Verdict::Invalid) return;
+    if (o.pass() || o.verdict == Verdict::Invalid) return;
+    if (waveRetime_ && partner_ != kNoInput) {
+        // a plain run of a wave click moves the partner only; a desync run moves the partner (NEXT in the wave) only; both prune the re-timed runs
+        const Moves m = q.wave ? Moves{q.nextShift, q.fix1, q.fix2} : Moves{q.desync ? q.nextShift : shiftOf(q), 0, 0};
+        if (!q.desync || q.wave || next_ == partner_) waveFailures_[q.tau].push_back({m, o.verdict == Verdict::Death ? o.deathTick : -1});
+    }
+    if (q.wave || (next_ == kNoInput && !dashPress())) return;
     const int shift = q.desync ? q.nextShift : (moveWithPartner(q.tau) && partner_ == next_ ? shiftOf(q) : 0);
     const int death = o.verdict == Verdict::Death ? o.deathTick : -1;
     if (ship_) shipFailures_[q.tau].push_back({Moves{shift, q.fix1, q.fix2}, death});
@@ -571,10 +590,83 @@ bool InputSearch::beginDashCheck(int tau) {
     return true;
 }
 
+// ---- wave re-timing: may the wave be flown on by turning the later clicks at other ticks? ---------------------------------------------------------
+std::optional<std::vector<InputEvent>> InputSearch::waveMoved(int tau, const Moves& m) const {
+    std::vector<InputEvent> v = inputs_;
+    v[index_].tick += tau;
+    v[partner_].tick += m[0];
+    for (size_t k = 0; k < waveFollow_.size(); k++) v[waveFollow_[k]].tick += k == 0 ? m[1] : m[2];
+    size_t prev = kNoInput;
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].player != inputs_[index_].player) continue;
+        if (prev != kNoInput && v[i].tick - v[prev].tick < std::min(inputs_[i].tick - inputs_[prev].tick, 1)) return std::nullopt;
+        if (v[i].tick != inputs_[i].tick && (v[i].tick < 0 || v[i].tick > base_.endTick)) return std::nullopt;
+        prev = i;
+    }
+    std::stable_sort(v.begin(), v.end(), [](const InputEvent& a, const InputEvent& b) { return a.tick < b.tick; });
+    return v;
+}
+
+int InputSearch::waveHorizon(const Moves& m) const {
+    if (waveFollow_.size() >= size_t(kWaveRetimeTurns)) {
+        const size_t k = size_t(kWaveRetimeTurns) - 1;
+        return inputs_[waveFollow_[k]].tick + (k == 0 ? m[1] : m[2]);
+    }
+    return waveStop_ != kNoInput ? inputs_[waveStop_].tick : INT_MAX;
+}
+
+// As diesTheSameShip(): a death before the first tick at which two runs of one offset differ happens in both.
+bool InputSearch::diesTheSameWave(int tau, const Moves& m) const {
+    const auto it = waveFailures_.find(tau);
+    if (it == waveFailures_.end()) return false;
+    for (const ShipFailure& f : it->second) {
+        if (f.deathTick < 0) continue;
+        int firstDifference = INT_MAX;
+        auto differ = [&](size_t i, int a, int b) { if (a != b) firstDifference = std::min(firstDifference, inputs_[i].tick + std::min(a, b)); };
+        differ(partner_, f.m[0], m[0]);
+        for (size_t k = 0; k < waveFollow_.size(); k++) differ(waveFollow_[k], f.m[k == 0 ? 1 : 2], m[k == 0 ? 1 : 2]);
+        if (f.deathTick < firstDifference) return true;
+    }
+    return false;
+}
+
+bool InputSearch::beginWaveRetime(int tau) {
+    if (!waveRetime_ || partner_ == kNoInput || tau == 0) return false;
+    checkTau_ = tau;
+    checkPos_ = 0;
+    waveQueue_.clear();
+    auto add = [&](int p, int a, int b) {
+        const Moves m{p, waveFollow_.empty() ? 0 : a, waveFollow_.size() < 2 ? 0 : b};
+        if (std::find(waveQueue_.begin(), waveQueue_.end(), m) == waveQueue_.end()) waveQueue_.push_back(m);
+    };
+    const int same = int(std::lround(2.0 * double(tau) * waveRatio_));   // the partner turns at the recorded height again
+    add(same, same, same);
+    add(same, int(std::lround(double(tau) * waveRatio_)), 0);             // ... and the click after it brings the wave back on the recorded path
+    for (int k = 1; k <= 2; k++) { add(same - k, same - k, same - k); add(same + k, same + k, same + k); }
+    const auto q = nextWaveQuery();
+    if (!q) return false;
+    pending_ = *q;
+    return true;
+}
+
+std::optional<Query> InputSearch::nextWaveQuery() {
+    while (checkPos_ < waveQueue_.size()) {
+        const Moves m = waveQueue_[checkPos_++];
+        if (diesTheSameWave(checkTau_, m) || !waveMoved(checkTau_, m)) continue;
+        Query q;
+        q.tau = checkTau_;
+        q.desync = true;
+        q.wave = true;
+        q.nextShift = m[0]; q.fix1 = m[1]; q.fix2 = m[2];
+        return q;
+    }
+    return std::nullopt;
+}
+
 bool InputSearch::beginDesyncCheck(int tau) {
     if (dashPress()) return beginDashCheck(tau);
     if (ship_) return tau != 0 && beginShipCheck(tau);
-    if (next_ == kNoInput || tau == 0) return false;
+    if (next_ == kNoInput || tau == 0) return beginWaveRetime(tau);
     checkTau_ = tau;
     checkPos_ = 0;
     checkQueue_.clear();
@@ -587,7 +679,7 @@ bool InputSearch::beginDesyncCheck(int tau) {
     add(tau);
     for (int k = 1; k <= opt_.desyncRange; k++) { add(-k); add(k); }
     const auto q = nextDesyncQuery();
-    if (!q) return false;
+    if (!q) return beginWaveRetime(tau);
     pending_ = *q;
     return true;
 }
@@ -605,7 +697,8 @@ void InputSearch::acceptDesync(const Query& q, const Outcome& o) {
     confirmed_.insert(q.tau);
     demoted_.erase(q.tau);
     killers_.erase(q.tau);
-    desyncShift_[q.tau] = q.nextShift;
+    if (q.wave) waveMoves_[q.tau] = Moves{q.nextShift, q.fix1, q.fix2};
+    else desyncShift_[q.tau] = q.nextShift;
     if (q.ship) shipMoves_[q.tau] = Moves{q.nextShift, q.fix1, q.fix2};
     pass_.add(q.tau);
 }
@@ -614,6 +707,7 @@ std::vector<InputEvent> InputSearch::trialInputs(const Query& q) const {
     if (q.remove) return removedInputs(inputs_, index_);
     if (q.desync && dashPress()) return movedInputs(inputs_, index_, q.tau);
     if (q.ship) return *shipMoved(q.tau, Moves{q.nextShift, q.fix1, q.fix2});
+    if (q.wave) return *waveMoved(q.tau, Moves{q.nextShift, q.fix1, q.fix2});
     if (q.desync) return *desyncInputs(q.tau, q.nextShift);        // only queries whose list is possible are made
     return moveWithPartner(q.tau) ? movedLinkedInputs(inputs_, index_, partner_, q.tau, shiftOf(q)) : movedInputs(inputs_, index_, q.tau);
 }
@@ -622,6 +716,13 @@ int InputSearch::lastChanged(int tau) const {
     return moveWithPartner(tau) ? lastChangedTickLinked(inputs_, index_, partner_, tau) : lastChangedTick(inputs_, index_, tau);
 }
 int InputSearch::lastChanged(const Query& q) const {
+    if (q.wave) {
+        int last = lastChangedTick(inputs_, index_, q.tau);
+        if (q.nextShift) last = std::max(last, lastChangedTick(inputs_, partner_, q.nextShift));
+        for (size_t k = 0; k < waveFollow_.size(); k++)
+            if (const int by = k == 0 ? q.fix1 : q.fix2) last = std::max(last, lastChangedTick(inputs_, waveFollow_[k], by));
+        return last;
+    }
     if (q.ship) {
         int last = lastChangedTick(inputs_, index_, q.tau);
         if (q.nextShift) last = std::max(last, lastChangedTick(inputs_, next_, q.nextShift));
@@ -697,6 +798,13 @@ void InputSearch::fillRequest(TrialRequest& rq, const Query& q, const std::vecto
         rq.horizonTick = int(std::min<long long>(h, opt_.hardLimitTick));
         rq.rejoinAfterTick = -1;
         rq.baselineHashes = nullptr;
+    } else if (q.wave) {
+        // followed for a number of turns, not to the end of the level: the later clicks are no longer the recorded ones
+        const int end = waveHorizon(Moves{q.nextShift, q.fix1, q.fix2});
+        rq.toCompletion = end == INT_MAX;
+        rq.horizonTick = rq.toCompletion ? INT_MAX : int(std::min<long long>(std::max<long long>((long long)end, (long long)rq.physTo + 1), opt_.hardLimitTick));
+        rq.rejoinAfterTick = -1;
+        rq.baselineHashes = nullptr;
     } else if (q.desync && after_ != kNoInput) {
         rq.toCompletion = false;
         const long long h = std::max<long long>((long long)desyncHorizon(), std::max<long long>((long long)last + 1, (long long)rq.physTo + 1));
@@ -732,6 +840,7 @@ void InputSearch::fillRequest(TrialRequest& rq, const Query& q, const std::vecto
     }
     rq.tag = "input " + std::to_string(index_) + " tau " + std::to_string(q.tau) + (q.partnerTau != kPartnerSameAsTau ? " partner " + std::to_string(q.partnerTau) : std::string()) +
              (q.ship ? " ship recovery, partner " + std::to_string(q.nextShift) + " fix " + std::to_string(q.fix1) + " " + std::to_string(q.fix2)
+                    : q.wave ? " wave re-timed, partner " + std::to_string(q.nextShift) + " next " + std::to_string(q.fix1) + " later " + std::to_string(q.fix2)
                     : q.desync ? " desync check, next " + std::to_string(q.nextShift) : std::string()) + (q.confirm ? " confirm" : q.repeat ? " repeat" : "");
 }
 
@@ -902,7 +1011,8 @@ void InputSearch::feed(const Query& q, const Outcome& o) {
                 if (!why.empty()) killers_[q.tau] = why; else killers_.erase(q.tau);
             }
             noteFailure(q, o);
-            if (const auto again = nextDesyncQuery()) { pending_ = *again; return; }
+            if (const auto again = q.wave ? nextWaveQuery() : nextDesyncQuery()) { pending_ = *again; return; }
+            if (!q.wave && beginWaveRetime(q.tau)) return;
         }
         if (phase_ == Phase::Extend) advanceExtension(q.tau, screen_[q.tau]);
         return;
@@ -1095,6 +1205,14 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
             else if (after_ != kNoInput) w.screenHorizon = std::max(0, desyncHorizon() - inputs_[next_].tick);
         }
     if (!desyncShift_.empty()) w.desyncNextTick = dashPress() ? releaseTick_ : inputs_[next_].tick;
+    for (const auto& p : pass_.pieces())
+        for (const int t : {p.lo, p.hi})
+            if (const auto m = waveMoves_.find(t); m != waveMoves_.end()) {
+                w.toCompletion = false;
+                const int end = waveHorizon(m->second);
+                w.screenHorizon = std::max(0, (end == INT_MAX ? base_.endTick : end) - inputs_[partner_].tick);
+            }
+    if (!waveMoves_.empty()) w.desyncNextTick = inputs_[partner_].tick;
     for (const auto& [t, s] : samples_) w.samples.push_back(s);
     w.runs = runs_;
     int lo = 0, hi = 0;
@@ -1138,6 +1256,16 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
             ts += (ts.empty() ? "" : ", ") + std::to_string(tick_ + t) + (shift ? " (next click " + std::to_string(nt) + " -> " + std::to_string(nt + shift) + ")" : " (next click as recorded)");
         }
         const std::string why = "desync ticks, counted: " + ts + "; each survives this click and the next one, but the recording does not hold after it";
+        w.note = w.note.empty() ? why : w.note + "; " + why;
+    }
+    if (!waveMoves_.empty()) {
+        std::string ts;
+        for (const auto& [t, m] : waveMoves_) {
+            auto by = [](int v) { return (v > 0 ? "+" : "") + std::to_string(v); };
+            ts += (ts.empty() ? "" : ", ") + by(t) + " (next " + by(m[0]) + (waveFollow_.empty() ? "" : ", then " + by(m[1])) + (waveFollow_.size() < 2 ? "" : ", later " + by(m[2])) + ")";
+        }
+        const std::string why = "wave re-timing: these offsets hold when the later wave clicks are turned at other ticks; followed for up to " + std::to_string(kWaveRetimeTurns) +
+                                " clicks after the next one, not to the end of the level: " + ts;
         w.note = w.note.empty() ? why : w.note + "; " + why;
     }
     if (bufferedOrigin_ > 0) {

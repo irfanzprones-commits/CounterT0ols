@@ -150,6 +150,7 @@ struct OptionsSnapshot {          // every setting that can change a result
     bool waveRule = false;        // the wave rule was asked for (see Search.hpp): in the wave the partner click moves by what keeps the height. Files of format 1 to 3 were made without it.
     bool waveLocal = false;       // the leftover half tick of the wave rule was judged until the next click (v0.4.8, Search.hpp). Files of format 1 to 4 were made without it.
     bool waveSize = false;        // the wave rule includes the wave's size (mini) in the ratio of two turns (v0.4.15). Files of format 1 to 5 were made without it.
+    bool waveRetime = false;      // wave re-timing (v0.5.11-alpha.2, Search.hpp). Files of format 1 to 11 were made without it.
     bool desyncRule = false;      // the desync rule (v0.4.16, Search.hpp). Files of format 1 to 6 were made without it.
     int desyncRange = 0;          // how far the downstream survival check moved the next input; 0 with the rule off
     bool shipRule = false;        // the ship rule (v0.5.6, Search.hpp). Files of format 1 to 8 were made without it.

@@ -36,6 +36,7 @@ struct Level {
     bool waveFloor = false;
     // v0.4.15: a MINI section of the wave. From this tick on the wave moves TWO units per tick while its recorded vertical speed stays +-1, as measured in the real game.
     int miniFrom = INT_MAX;
+    int waveSpeed = 1;          // units per tick of the wave, up or down (a fine unit and a speed per portal: tests/big_wave_gap_scenario.hpp)
     std::vector<Wall> corridor;
     // SHIP mode (tests of the ship rule): momentum. The button ACCELERATES the player (+shipUp per tick while held, -shipDown otherwise), the speed is capped at shipMax and
     // the height is the integral of the speed, so moving a press together with its release gives the speed back but NOT the height. No ground; `corridor` bounds it as in
@@ -229,7 +230,7 @@ private:
         }
         if (lvl.wave) {
             if (lvl.waveFloor && s.y <= 0 && !s.held) { s.vy = 0; s.y = 0; }      // sliding along the floor: flat
-            else { s.vy = s.held ? 1 : -1; s.y += s.vy * (t >= lvl.miniFrom ? 2 : 1); }
+            else { s.vy = s.held ? lvl.waveSpeed : -lvl.waveSpeed; s.y += s.vy * (t >= lvl.miniFrom ? 2 : 1); }
             const int x = t + 1;
             if (x >= 0 && size_t(x) < lvl.corridor.size() && (s.y < lvl.corridor[size_t(x)].lo || s.y > lvl.corridor[size_t(x)].hi)) dead = true;
             if (x >= lvl.endX) end = true;

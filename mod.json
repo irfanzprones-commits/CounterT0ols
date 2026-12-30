@@ -3,7 +3,7 @@
 	"gd": {
 		"win": "2.2091"
 	},
-	"version": "v0.5.11",
+	"version": "v0.5.11-alpha.2",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -219,7 +219,7 @@
 		"fw-wave-rule": {
 			"type": "bool",
 			"name": "Wave: keep the height when a click moves",
-			"description": "On (default): in the wave, a click that turns the wave from FLAT ground (the first press of a level, a press that leaves a floor or ceiling) moves its partner click by HALF as far, not by the same number of ticks, because that turn changes the height only half as much as the release does. This keeps the wave on its recorded path, so such a click gets the window it really has (3 where 0.4.5 said 1 or 2, depending on the tick the macro happened to be recorded at). Clicks between two slopes are not affected. Used with 'Which clicks move' = linked only. Off: the plain linked rule of 0.4.5. A result made with the other setting is never reused.",
+			"description": "On (default): in the wave, a click that turns the wave from FLAT ground (the first press of a level, a press that leaves a floor or ceiling) moves its partner click by HALF as far, not by the same number of ticks, because that turn changes the height only half as much as the release does. This keeps the wave on its recorded path, so such a click gets the window it really has (3 where 0.4.5 said 1 or 2, depending on the tick the macro happened to be recorded at). A click that still fails (a loose wave that turns at the floor and at the ceiling of a narrow gap) is flown again with the later wave clicks moved, and counts when the wave survives the next three clicks after its partner; such ticks are marked DESYNC. Used with 'Which clicks move' = linked only. Off: the plain linked rule of 0.4.5. A result made with the other setting is never reused.",
 			"default": true
 		},
 		"fw-wave-local": {

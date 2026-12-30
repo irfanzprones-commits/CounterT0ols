@@ -32,6 +32,7 @@ OptionsSnapshot snapshotOf(const EngineOptions& o) {
     s.desyncRule = o.desyncRule;
     s.desyncRange = o.desyncRule ? std::clamp(o.desyncRange, 1, 12) : 0;
     s.waveSize = s.waveRule;
+    s.waveRetime = s.waveRule && o.waveRetime;
     s.shipRule = o.shipRule && o.search.model == WindowModel::Linked;
     s.shipHorizon = s.shipRule ? std::clamp(o.shipHorizon, 12, 480) : 0;
     s.shipRange = s.shipRule ? std::clamp(o.shipRange, 1, 12) : 0;
@@ -247,6 +248,7 @@ void Engine::prepareSearch() {
             for (size_t i = 0; i < inputs_.size(); i++)
                 if (isWaveMode(modes[i])) opt_.search.waveInputs.push_back(inputs_[i].seq);
             opt_.search.waveLocal = opt_.waveLocal && !opt_.desyncRule;
+            opt_.search.waveRetime = opt_.waveRetime;
         }
     }
     // The ship rule: which inputs are applied in the ship (the route of the baseline says so).
@@ -650,7 +652,8 @@ void Engine::finalizeHeader() {
     }
     if (ticks)
         store_.notes.push_back("Desync: " + std::to_string(ticks) + " counted tick(s) in " + std::to_string(windows) + " window(s) " +
-                               (store_.header.options.shipRule ? "survive under the desync or ship rule" : "survive their own click and the next one") + ", but the recording does not hold after them (" +
+                               (store_.header.options.waveRetime ? "survive under the desync, ship or wave re-timing rule"
+                                : store_.header.options.shipRule ? "survive under the desync or ship rule" : "survive their own click and the next one") + ", but the recording does not hold after them (" +
                                list + (windows > 8 ? ", ..." : "") + ").");
 }
 

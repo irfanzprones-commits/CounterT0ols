@@ -54,6 +54,19 @@
 // were confirmed to the end of the level when one of them is such an offset. Offsets that keep the height exactly, the equal move (when it is further than half a tick
 // off) and every click of equal turns are unchanged: they are real runs to the end. A click with no next input of its player is judged to the end of the level, as before.
 //
+// WAVE RE-TIMING (v0.5.11-alpha.2; SearchOptions::waveRetime, EngineOptions::waveRetime; with the wave rule). A wave flown loosely through a narrow gap turns AT the floor and
+// AT the ceiling. A turn that is made `tau` ticks earlier then peaks lower, and the wave reaches the opposite wall 2 * tau ticks earlier: with the later clicks fixed (moved
+// with the partner by tau, or not moved at all) the next stretch ends in a wall, so every click read 1 at every speed. No move of the partner alone repairs this: the move
+// that puts the wave back on its recorded path is the wave rule's own (tau), and it crosses the wall for the same reason. A player turns earlier at the next wall as well.
+// So a wave click that fails the runs above is flown again. With h = 2 * tau * (ratio of the wave rule), the offset that turns at the recorded HEIGHT again, the moves are
+//   partner and every later wave click by h             the recorded heights again, |h| ticks earlier / later
+//   partner by h, the click after it by h / 2, rest unmoved      back on the recorded path after the third turn
+//   partner and every later wave click by h -+ 1, h -+ 2
+// and the offset passes when ANY of them is a run that is alive and on route up to the tick of the kWaveRetimeTurns-th click after the partner (moved as that run moves
+// it), or up to the first later click that is not in the wave, or to the level end. Every one is a real run. Such a pass carries SampleFlag::Desync (the click works, the
+// recording does not hold after it) and the window's note says so. The window is therefore "the ticks at which this turn can be made and the next turns still flown", with
+// the clicks BEFORE it where they were recorded. It does NOT say that the level can be finished from there, and only these moves are tried.
+//
 // THE TAP RULE (SearchOptions::tapPresses; the Engine fills it from the route when EngineOptions::tapRule is on): a press that is applied in a TAP mode (cube, ufo, ball,
 // spider, swing: isTapMode) is measured by moving THAT PRESS ALONE, whichever model is set. In a tap mode the release does not take part in what a click needs (it does
 // nothing), so nothing is gained by moving it along, and in the linked model it would even tie the click to the NEXT press, whose tightness would then read as the window
@@ -128,6 +141,7 @@ struct SearchOptions {
     std::vector<uint32_t> dashInputs;
     std::vector<uint32_t> tapPresses;  // presses (by seq) that are applied in a tap mode: each is measured alone, its release only moves along once the press would pass it
     std::vector<uint32_t> waveInputs;  // inputs (by seq) that are applied in the wave: a pair of them is moved by the wave rule (see above). Empty = the rule is off.
+    bool waveRetime = false;           // v0.5.11-alpha.2: a wave click that fails is flown again with the later wave clicks re-timed (see WAVE RE-TIMING above)
     std::vector<uint32_t> shipInputs;  // inputs (by seq) that are applied in the ship (the ship rule, see above)
     int shipHorizon = 0;               // ticks the ship must survive past its corrections; 0 = the ship rule is off
     int shipRange = 3;                 // how far a correcting input may be moved, either way
@@ -153,6 +167,8 @@ struct SearchOptions {
 
 // Pieces of up to this many ticks have every pass confirmed when the desync rule is on (the same size up to which a ring is drawn).
 inline constexpr int kDesyncLabelTicks = 24;
+// Wave re-timing: a re-flown wave is followed up to this many clicks after the partner.
+inline constexpr int kWaveRetimeTurns = 3;
 
 // Query::partnerTau when the partner moves by the same offset as the click (the linked model of 0.4.1; every query that the wave rule does not touch).
 inline constexpr int kPartnerSameAsTau = INT_MIN;
@@ -166,6 +182,7 @@ struct Query {
     int nextShift = 0;
     bool ship = false;            // a ship recovery check (always with `desync`): the input moves by tau, the PARTNER by nextShift, F1 by fix1 and F2 by fix2
     int fix1 = 0, fix2 = 0;
+    bool wave = false;            // a wave re-timing run (always with `desync`): the partner moves by nextShift, the wave click after it by fix1, every later one by fix2
 };
 
 // The input list of a trial in which input `index` is moved by `tau` ticks. Order = tick order; inputs on the same tick keep the baseline's order.
@@ -279,6 +296,12 @@ private:
     bool dashPress() const { return dashTick_ >= 0; }              // the dash press rule applies to this input
     bool beginDashCheck(int tau);
     std::optional<Query> nextDesyncQuery();
+    // wave re-timing (v0.5.11-alpha.2); Moves = {partner, the click after it, every later wave click}
+    std::optional<std::vector<InputEvent>> waveMoved(int tau, const std::array<int, 3>& m) const;   // nullopt: the order of inputs would change, or one would leave the level
+    int waveHorizon(const std::array<int, 3>& m) const;            // the tick a re-flown run is followed to; INT_MAX = the level end
+    bool diesTheSameWave(int tau, const std::array<int, 3>& m) const;
+    bool beginWaveRetime(int tau);                                 // true: a run is now pending
+    std::optional<Query> nextWaveQuery();
     void acceptDesync(const Query& q, const Outcome& o);
     // the ship rule
     using Moves = std::array<int, 3>;                              // how far the partner, F1 and F2 move
@@ -317,6 +340,12 @@ private:
     std::map<int, std::vector<ShipFailure>> shipFailures_;
     std::map<int, Moves> shipMoves_;              // offset -> the moves of the recovery run that accepted it
     std::vector<Moves> shipQueue_;                // the moves still to be tried for checkTau_
+    bool waveRetime_ = false;                     // wave re-timing applies to this input
+    std::vector<size_t> waveFollow_;              // the wave clicks of this player after the partner, in order
+    size_t waveStop_ = kNoInput;                  // the first later input of the player that is not moved along (not in the wave); kNoInput = none
+    std::map<int, std::vector<ShipFailure>> waveFailures_;
+    std::map<int, Moves> waveMoves_;              // offset -> the moves of the run that accepted it
+    std::vector<Moves> waveQueue_;                // the moves still to be tried for checkTau_
     bool tapPress_ = false;                       // the press is applied in a tap mode (SearchOptions::tapPresses)
     bool dash_ = false;                           // the input belongs to a dash orb click (SearchOptions::dashInputs)
     int releaseTick_ = -1;                        // dash press: the recorded tick of its release
