@@ -259,10 +259,8 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
 
 class $modify(GdfwrPause, PauseLayer) {
     // View mode (the game's eye button in the pause menu): our button is hidden with the rest of the UI and comes back with it.
-    void onToggleUI(CCObject* sender) {
-        PauseLayer::onToggleUI(sender);
-        this->syncButtonWithView();
-    }
+    // PauseLayer::onToggleUI has no macOS / iOS address, so it is not hooked: the state is read every frame instead.
+    void tickView(float) { this->syncButtonWithView(); }
     void syncButtonWithView() {
         if (auto* btn = this->getChildByIDRecursive(std::string("gdfwr-button"_spr))) btn->setVisible(!m_uiHidden);
     }
@@ -294,6 +292,7 @@ class $modify(GdfwrPause, PauseLayer) {
             this->addChild(m);
         }
         this->syncButtonWithView();   // the pause menu can open with the UI already hidden
+        this->schedule(schedule_selector(GdfwrPause::tickView));
     }
     void onGdfwr(CCObject*) { gdfwr::ui::openPanel(); }
 

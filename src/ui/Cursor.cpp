@@ -15,12 +15,12 @@ template <class T> void showWith() { if constexpr (requires { T::showCursor(); }
 template <class T> void hideWith() { if constexpr (requires { T::hideCursor(); }) T::hideCursor(); }
 
 void showCursor() {
-#ifdef GEODE_IS_WINDOWS   // the mouse cursor of the desktop game; PlatformToolbox::showCursor is what the game's own pause menu calls
+#ifdef GEODE_IS_DESKTOP   // the mouse cursor of the desktop game; PlatformToolbox::showCursor is what the game's own pause menu calls
     showWith<PlatformToolbox>();
 #endif
 }
 void hideCursor() {
-#ifdef GEODE_IS_WINDOWS
+#ifdef GEODE_IS_DESKTOP
     hideWith<PlatformToolbox>();
 #endif
 }

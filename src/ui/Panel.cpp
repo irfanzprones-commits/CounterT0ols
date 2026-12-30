@@ -45,11 +45,25 @@ void ensureSaved(std::function<void()> proceed) {
 
 void pickFile(file::PickMode mode, std::string const& desc, std::vector<std::string> const& exts,
               std::filesystem::path const& def, std::function<void(std::filesystem::path)> cb) {
+#ifdef GEODE_IS_IOS
+    // Geode's iOS "save" dialog exports an empty placeholder file, so writing to the picked path afterwards does not work.
+    // Save and Export write straight into the mod's own folder instead, never over an existing file.
+    if (mode == file::PickMode::SaveFile) {
+        std::error_code ec;
+        std::filesystem::create_directories(def.parent_path(), ec);
+        auto path = def;
+        for (int n = 2; std::filesystem::exists(path, ec); n++)
+            path = def.parent_path() / (def.stem().string() + "_" + std::to_string(n) + def.extension().string());
+        return cb(path);
+    }
+#endif
     file::FilePickOptions o;
     o.defaultPath = asp::fs::Path::fromStdPath(def);
-auto& filter = o.filters.emplace_back();
-filter.description = desc;
-for (auto const& e : exts) filter.files.insert("*" + e);
+#ifndef GEODE_IS_IOS   // iOS reads the entries as bare file types and would grey out .gdfwr and macro files: allow any file
+    auto& filter = o.filters.emplace_back();
+    filter.description = desc;
+    for (auto const& e : exts) filter.files.insert("*" + e);
+#endif
     async::spawn(file::pick(mode, o), [cb](Result<std::optional<asp::fs::Path>> r) {
         if (r.isErr()) return G::alertBox("File dialog", "The file dialog failed.");
         auto picked = r.unwrap();

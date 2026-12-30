@@ -35,14 +35,18 @@ class $modify(GdfwrSafeStats, GameStatsManager) {
         if (G::safeBlocking()) return 0;
         return GameStatsManager::awardCurrencyForLevel(level);
     }
+#ifndef GEODE_IS_IOS   // no iOS address in the 2.2091 bindings: cannot be hooked there
     int awardDiamondsForLevel(GJGameLevel* level) {
         if (G::safeBlocking()) return 0;
         return GameStatsManager::awardDiamondsForLevel(level);
     }
+#endif
+#ifndef GEODE_IS_IOS   // no iOS address in the 2.2091 bindings: cannot be hooked there
     void storeSecretCoin(char const* key) {
         if (G::safeBlocking()) return;
         GameStatsManager::storeSecretCoin(key);
     }
+#endif
     void storeUserCoin(char const* key) {
         if (G::safeBlocking()) return;
         GameStatsManager::storeUserCoin(key);
