@@ -188,6 +188,7 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
                             ReplayRing& r = rings[at[k]];
                             if (!r.known) continue;   // dead, unstable, not analysed: stays as it is
                             if (r.plus && !overLowCap(r) && !bound && ringFrames(r) > median) continue;   // "at least 20" must not turn into 5
+                            if (overCap && !overLowCap(r)) continue;   // a section over the cap has no number: keep the one this input measured
                             const bool decimal = s.value != std::floor(s.value) || r.frames > 0;
                             r.window = std::clamp(decimal ? fw::framesClass(s.value) : int(s.value), 1, 99);
                             r.width = s.value;
