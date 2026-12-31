@@ -1,3 +1,12 @@
+# 0.5.12-alpha.1 - performance hotfix: effects and old caches
+**Not run in Geometry Dash** (Geode-free suites, glue syntax check against stubs; hook names and addresses looked up in the 2.2091 bindings). No speed-up was measured.
+- **Effects left out during the silent replay.** Player spawn effect and its circle waves (spawn, portal, scale, dual), the level's circle wave, the gravity effect, the dual-exit effect, the shine of portals and other objects, lightning flashes. Only the effect calls return early: the functions that change mode, speed, gravity or dual mode are not touched. The restart that hands the level back shows its effects again.
+- **Not covered.** `PlayLayer::addCircle` and `PlayerObject::spawnCircle2` are inlined on Windows and cannot be hooked. Particles that a mode change creates inside its own code are not covered.
+- **Purge before Analyze / Verify.** Unused textures (`removeUnusedTextures`), old replay displays, and the playback trace and probe recording of OTHER levels. The playback of the level being analyzed is kept.
+- **Sprite frames are kept.** `removeUnusedSpriteFrames` would drop every frame not on screen at that moment, which the game does not load again.
+- **Hitbox view.** Setting "Show hitbox wireframe during analysis" draws nothing now: it was only ever shown while the silent replay runs.
+- **Trails.** The green / red trails of an analysis are also removed when the level is restarted.
+
 # 0.5.12 - long levels: early-out on equal state, lookahead limit
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs). The numbers below are from the toy game.
 - **Early-out on every run of a moved click.** It stops, as a pass, once its state has equalled the verified run for "Rejoin length" ticks (24) after the last changed click. Before, only the short screening runs did this and the confirming runs went to the end of the level. Player 1's rotation, hit box and vehicle must be equal too.

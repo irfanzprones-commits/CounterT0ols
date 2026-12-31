@@ -2742,6 +2742,51 @@ static void testAPracticeCheckpointKeepsItsTickUnderATimeWarp() {
     S.stepClock.clearMarks();
 }
 
+// v0.5.12-alpha.1: what an earlier level left behind is freed before an analysis; the playback of the level being analyzed stays
+static void testThePurgeBeforeAnAnalysisDropsOnlyOtherLevels() {
+    auto& S = G::State::get();
+    auto fill = [&](int64_t level, uint64_t hash) {
+        S.trace.begin(hash, level, "x", 1); S.trace.calls.resize(3); S.trace.finish(gdfwr::TraceEnd::Completed);
+        S.prevMacroHash = hash; S.prevLevelId = level; S.prevFrameDt = {0.1f}; S.realVsReal = {"line"};
+        S.probe.macroHash = hash; S.probe.levelId = level; S.probe.text = "dump"; S.probe.adopted = 3; S.probe.autoFocus = 90;
+    };
+    const int purges = cocos2d::CCTextureCache::get()->stubPurges;
+    fill(7, 11);
+    G::purgeBeforeAnalysis(7, 11);
+    CHECK(S.trace.any() && S.prevFrameDt.size() == 1 && S.probe.text == "dump" && S.probe.autoFocus == 90);
+    G::purgeBeforeAnalysis(7, 12);                 // an edited macro of the same level: kept, the gate says itself that it is another one
+    CHECK(S.trace.any() && !S.probe.text.empty());
+    G::purgeBeforeAnalysis(8, 11);                 // another level
+    CHECK(!S.trace.any() && S.prevFrameDt.empty() && S.prevLevelId == 0 && S.realVsReal.empty() && S.probe.text.empty() && S.probe.autoFocus == -1);
+    CHECK_EQ(S.probe.adopted, 3);
+    fill(0, 11);                                   // editor levels all have the id 0: the macro tells them apart
+    G::purgeBeforeAnalysis(0, 11);
+    CHECK(S.trace.any());
+    G::purgeBeforeAnalysis(0, 12);
+    CHECK(!S.trace.any() && S.probe.text.empty());
+    CHECK_EQ(cocos2d::CCTextureCache::get()->stubPurges, purges + 5);
+    S.probe.adopted = 0;
+}
+
+// v0.5.12-alpha.1: effects are left out while the silent replay holds the game, and wanted again for the restart that hands the level back
+static void testSilentReplayIsOffForTheRestartThatHandsTheLevelBack() {
+    struct Watch : FakeGame {
+        std::vector<bool> silentAtRestart;
+        void resetLevelFromStart() override { silentAtRestart.push_back(G::isSilentReplay()); FakeGame::resetLevelFromStart(); }
+    } g;
+    CHECK(!G::isSilentReplay());
+    {
+        G::GameLock lock(&g);
+        CHECK(G::isSilentReplay());
+        g.silentAtRestart.clear();
+        lock.release(true);
+    }
+    CHECK(!g.silentAtRestart.empty() && !g.silentAtRestart.back());
+    CHECK(!G::isSilentReplay());
+    G::GameLock again(&g);                         // and the next analysis starts silent again
+    CHECK(G::isSilentReplay());
+}
+
 int main() {
     testEveryStepHasItsOwnTickAtEveryTimeWarp();
     testAWindowIsTheSameUnderATimeWarp();
@@ -2809,6 +2854,8 @@ int main() {
     testResumingDuringAPlaybackPutsTheMacrosHoldBack();
     testTheLevelsActionsAreHeldBetweenSlicesAndOnlyThose();
     testRealFramesBetweenSlicesDoNotChangeTheSilentReplay();
+    testThePurgeBeforeAnAnalysisDropsOnlyOtherLevels();
+    testSilentReplayIsOffForTheRestartThatHandsTheLevelBack();
     std::printf("\n%d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

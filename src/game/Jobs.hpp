@@ -32,6 +32,10 @@ void onTpsViolation(PlayLayer* pl);   // v0.3.7: see Jobs.cpp
 void stopReplay(char const* why, gdfwr::TraceEnd end = gdfwr::TraceEnd::Died);
 // v0.4.7: takes the ring display (ReplayHud) off the screen: the one State holds and any orphan with its id. Safe to call when there is none.
 inline constexpr char const* kReplayHudId = "gdfwr-replay-hud";
+// v0.5.12-alpha.1: before an analysis, frees what EARLIER levels left behind (their playback trace and probe recording, unused textures). The level and macro given
+// here keep their playback: the baseline gate needs it.
+void purgeBeforeAnalysis(int64_t levelId, uint64_t macroHash);
+
 void dropReplayHud();
 // v0.4.5: the game was resumed while a playback runs (Hooks.cpp resume): the held buttons are put back as the macro expects and the input queue is emptied.
 void replayResync(PlayLayer* pl);

@@ -115,7 +115,10 @@ public:
     void clear() {}
 };
 class CCTexture2D : public CCObject {};
-class CCTextureCache { public: static CCTextureCache* get() { static CCTextureCache c; return &c; } CCTexture2D* addImage(char const*, bool skipSuffix) { (void)skipSuffix; return nullptr; } };
+class CCTextureCache { public: static CCTextureCache* get() { static CCTextureCache c; return &c; } CCTexture2D* addImage(char const*, bool skipSuffix) { (void)skipSuffix; return nullptr; }
+    static CCTextureCache* sharedTextureCache() { return get(); }
+    int stubPurges = 0;   // v0.5.12-alpha.1
+    void removeUnusedTextures() { stubPurges++; } };
 class CCMenuItem : public CCNode { public: virtual void setEnabled(bool) {} };   // cocos2d::CCMenuItem::setEnabled (v0.4.8: the Save point button)
 class CCMenuItemSprite : public CCMenuItem { public: void setNormalImage(CCNode*) {} };
 // (CCArray: defined before CCNode)
@@ -373,14 +376,16 @@ struct GameObject : cocos2d::CCNode {
     int m_innerSectionIndex = 0, m_middleSectionIndex = 0, m_outerSectionIndex = 0, m_enabledGroupsCounter = 0;
     bool m_isTrigger = false;                                                   // v0.5.9 (hitbox view)
     virtual cocos2d::CCRect const& getObjectRect() { return m_objectRect; }
+    void playShineEffect() {}
 };
 #else
-struct GameObject : cocos2d::CCNode { int m_objectID = 0; };
+struct GameObject : cocos2d::CCNode { int m_objectID = 0; void playShineEffect() {} };
 #endif
 #ifndef GDFWR_STUB_NO_HIDDEN_MEMBERS
 struct GJActionManager : cocos2d::CCNode { cocos2d::CCDictionary* m_internalActions = nullptr; };   // v0.4.12 (optional)
 #endif
 struct PlayerObject : GameObject {      // v0.4.11: like the real class, a GameObject (m_objectRect, m_orientedBox ... for the probe)
+    void playSpawnEffect() {} void spawnCircle() {} void spawnPortalCircle(cocos2d::ccColor3B, float) {} void spawnScaleCircle() {} void spawnDualCircle() {}
     std::map<int, bool> m_holdingButtons;  // 2.2091 a map keyed by PlayerButton, not an array
 #ifndef GDFWR_STUB_NO_PROBE_MEMBERS
     GameObject* m_lastActivatedPortal = nullptr;   // v0.4.11 probe (optional)
@@ -432,6 +437,9 @@ public:
     bool m_levelEndAnimationStarted = false;   // 2.2091 GJBaseGameLayer
     EndPortalObject* m_endPortal = nullptr;    // 2.2091 GJBaseGameLayer
     virtual void handleButton(bool, int, bool) {}
+    void lightningFlash(cocos2d::CCPoint, cocos2d::CCPoint, cocos2d::ccColor3B, float, float, int, bool, float) {}   // v0.5.12-alpha.1 (effect hooks)
+    void playExitDualEffect(PlayerObject*) {}
+    virtual void playGravityEffect(bool) {}
     virtual void processCommands(float, bool, bool) {}  // 2.2091 (dt, isHalfTick, isLastTick)
     bool m_started = false;                    // 2.2091 GJBaseGameLayer
 #ifndef GDFWR_STUB_NO_PROBE_MEMBERS
@@ -475,6 +483,7 @@ public:
     virtual void resume() {}
     virtual void onQuit() {}
     virtual void checkForEnd() {}
+    void spawnCircle() {}
     bool m_isPaused = false;                   // 2.2091 PlayLayer
 #ifndef GDFWR_STUB_NO_ATTEMPT_MEMBERS
     int m_attempts = 0;                        // v0.4.6 (optional binding): the attempt counter of the play layer

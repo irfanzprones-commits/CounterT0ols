@@ -123,6 +123,7 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         auto& S = G::State::get();
         if (S.sim.active) { PlayLayer::resetLevel(); return; }
         S.levelDone = false;
+        G::overlayClear();   // v0.5.12-alpha.1: the trails of an analysis do not outlive a restart
         int before = G::tickOf(this);
         if (S.replay.active) {
             G::stopReplay(("Replay stopped at tick " + std::to_string(before) + ": the player died or the level was restarted. The macro does not pass here.").c_str(),

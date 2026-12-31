@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "State.hpp"
+
 using namespace geode::prelude;
 
 namespace gdfwr::game {
@@ -20,7 +22,7 @@ void AnalysisScreen::begin(PlayLayer* pl, ScreenOptions const& options) {
     m_pl = pl;
     m_opt = options;
     if (m_opt.wall) buildWall();
-    if (m_opt.hitboxes) {
+    if (m_opt.hitboxes && !isSilentReplay()) {   // v0.5.12-alpha.1: no hitbox drawing while the silent replay runs
         buildIndex();
         m_boxes = CCDrawNode::create();
         m_view = m_boxes;
@@ -96,6 +98,7 @@ void AnalysisScreen::buildIndex() {
 
 void AnalysisScreen::drawBoxes() {
     m_boxes->clear();
+    if (isSilentReplay()) return;
     const CCSize win = CCDirector::get()->getWinSize();
     const float x0 = win.width * 0.02f, x1 = win.width * 0.98f, y0 = win.height * 0.02f, y1 = win.height * 0.34f;
     CCPoint back[4] = {CCPoint(x0, y0), CCPoint(x1, y0), CCPoint(x1, y1), CCPoint(x0, y1)};

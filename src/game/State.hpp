@@ -39,14 +39,15 @@ struct SimFlags {
     bool killerSeen = false, killerHasObject = false;
     int killerId = 0;
     float killerX = 0.f, killerY = 0.f, killedX = 0.f, killedY = 0.f;
-    void begin() { active = true; clear(); }
+    bool restoring = false;   // v0.5.12-alpha.1: GameLock::release is restarting the level for the player: its effects are wanted again
+    void begin() { active = true; restoring = false; clear(); }
     void clear() {
         dead = done = false; diedMask = 0;
         killerSeen = killerHasObject = false;
         killerId = 0; killerX = killerY = killedX = killedY = 0.f;
         hookTick = -1; ignoredAnticheat = 0; curTick = -1;
     }
-    void end() { active = false; clear(); }
+    void end() { active = false; restoring = false; clear(); }
 };
 
 // How OUR silent simulation advances the game by one tick (chosen by calibrateStepper, see Bridge.cpp):
@@ -290,6 +291,13 @@ struct State {
     float fpsAvg = 60.f, fpsMin = 1000.f;
     int fpsSamples = 0;
 };
+
+// v0.5.12-alpha.1: true while the mod's silent replay holds the game (every analysis run, the probe included): purely visual effects and the mod's hitbox
+// drawing are left out then (game/Effects.cpp, game/AnalysisScreen.cpp). False again for the restart that hands the level back.
+inline bool isSilentReplay() {
+    auto& S = State::get();
+    return S.sim.active && !S.sim.restoring;
+}
 
 // v0.4.5: wraps the mod's OWN call of handleButton (the macro's inputs): the handleButton hook lets it through and drops every other change during a playback / analysis.
 struct OwnButton {

@@ -56,6 +56,7 @@ void GameLock::release(bool resetLevel) {
     auto& S = State::get();
     if (resetLevel && PlayLayer::get() == m_pl) {
         m_pl->removeAllCheckpoints();
+        S.sim.restoring = true;               // v0.5.12-alpha.1: the player sees this restart: its effects run as usual
         resetLevelNoAttempt(m_pl, true);      // v0.4.6: the restart that shows the level again is not an attempt either (the level's "Attempt N" text reads N as before)
         if (m_pl->m_isPracticeMode != m_prevPractice) m_pl->togglePracticeMode(m_prevPractice);
         safeDisarm();   // v0.5.9: the level was restarted from the start: the next attempt is the player's own. (Without a restart the mark stays.)
@@ -69,6 +70,42 @@ void GameLock::release(bool resetLevel) {
     if (!m_wasPaused && PlayLayer::get() == m_pl) CCDirector::get()->getScheduler()->resumeTarget(m_pl);
     if (resetLevel && m_wasGamePaused && PlayLayer::get() == m_pl) m_pl->pauseGame(false);   // the pause menu the user came from
 }
+// ---------------------------------------------------------------------------------------------------
+// v0.5.12-alpha.1: memory of EARLIER levels, freed before an analysis starts.
+void purgeBeforeAnalysis(int64_t levelId, uint64_t macroHash) {
+    auto& S = State::get();
+    dropReplayHud();   // the displays of earlier playbacks are held by Refs, and their textures with them
+    // Levels made in the editor all have the id 0: for those the macro tells them apart.
+    auto other = [&](int64_t id, uint64_t hash) { return id != levelId || (levelId == 0 && hash != macroHash); };
+    // The playback of THIS level and macro stays: the baseline gate compares the silent replay with it.
+    if (S.trace.any() && other(S.trace.levelId, S.trace.macroHash)) {
+        S.trace = gdfwr::RealTrace{};
+        S.realVsReal = {};
+    }
+    if (other(S.prevLevelId, S.prevMacroHash)) {
+        S.prevSeries = {};
+        S.prevFrameDt = {};
+        S.prevMacroHash = 0;
+        S.prevLevelId = 0;
+    }
+    if (other(S.probe.levelId, S.probe.macroHash)) {
+        const int adopted = S.probe.adopted;   // belongs to the set-up of this job, not to a recording
+        S.probe.reset();
+        S.probe.text = {};                     // reset() empties the string but keeps its memory
+        S.probe.ring = {};
+        S.probe.adopted = adopted;
+        S.probe.autoFocus = -1;                // a tick of another level
+    }
+    // copies made from a trace when a run needs them: built again on demand
+    S.frameDts = {};
+    S.groupFrame = {};
+    S.frameClockKey = 0;
+    // Textures that nothing but the cache holds. A texture that a sprite, a batch node or a cached sprite frame uses has another owner and stays.
+    // NOT CCSpriteFrameCache::removeUnusedSpriteFrames(): it drops every frame that no sprite shows RIGHT NOW, and the game does not load its sheets
+    // again for a later popup or level (missing pictures, or a crash).
+    if (auto* cache = CCTextureCache::sharedTextureCache()) cache->removeUnusedTextures();
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Replay (Part 9)
 namespace {

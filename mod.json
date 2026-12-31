@@ -6,7 +6,7 @@
 		"android": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v0.5.12",
+	"version": "v0.5.12-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -425,7 +425,7 @@
 		"analysis-hitbox-view": {
 			"type": "bool",
 			"name": "Show hitbox wireframe during analysis",
-			"description": "OFF (default). ON: a strip at the bottom of the screen shows the hit boxes around the player as outlines (teal: solid, red: hazard, amber: pads, rings, portals, white: player). Round hazards show as boxes. Costs a little time each frame.",
+			"description": "OFF (default). NOT DRAWN since 0.5.12-alpha.1: the hitbox strip is skipped while the silent replay runs, which is the only time it was shown.",
 			"default": false
 		},
 		"analysis-wall": {

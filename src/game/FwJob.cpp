@@ -135,6 +135,7 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
     m_sim->setOldTicks(!gdfwr::ticksCountSteps(m_file.header.origin == gdfwr::Origin::Imported, m_file.header.modVersion));   // v0.5.1
     m_actions = gdfwr::makeActions(gdfwr::finalRunEvents(m_file.macro));
     m_macroHash = gdfwr::computeMacroHash(m_file.macro);
+    purgeBeforeAnalysis(m_file.level.levelId, m_macroHash);   // v0.5.12-alpha.1: what earlier levels left behind, before the first run
     auto inputs = gdfwr::inputsFromActions(m_actions);
     m_inputs = inputs;
 
