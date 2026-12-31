@@ -229,6 +229,10 @@ gdfwr::fw::TrialReport RealEngineSimulator::finish(gdfwr::fw::TrialRequest const
     if (m_a.prefix > 0 && !m_a.prefixDone && rq.prefixRoute)
         for (auto const& ev : *rq.prefixRoute) if (ev.tick >= 0 && ev.tick < m_a.prefix && ev.tick <= m_a.rep.endTick) m_a.rep.route.push_back(ev);
     gdfwr::fw::TrialReport r = std::move(m_a.rep);
+    if (rq.baselineSamples) {   // v0.5.12: how often the early stop works in this level (log only)
+        if (r.end == gdfwr::fw::Termination::Rejoined) m_earlyStops++;
+        else if (r.end == gdfwr::fw::Termination::Horizon) { m_cappedRuns++; if (m_a.poseBlocked) m_poseBlockedRuns++; }
+    }
     if (rq.wantEndState) r.endState = stateHash(m_pl);
     // v0.5.9-alpha.3: only the unchanged macro becomes what later runs are compared with, never the dead-click proof (also a run from 0%)
     if (rq.fromLevelStart && r.end == gdfwr::fw::Termination::LevelEnd && rq.inputs &&
@@ -296,7 +300,7 @@ bool RealEngineSimulator::stepNextFrame(gdfwr::fw::TrialRequest const& rq, int t
     fr.n = A.shapeIdx < S.frameShape.size() ? int(S.frameShape[A.shapeIdx]) : S.frameDefault;
     A.shapeIdx++;
     fr.n = std::clamp(fr.n, 1, gdfwr::kMaxFrameTicks);
-    fr.wantSample = rq.wantTrace;
+    fr.wantSample = rq.wantTrace || (!rq.toCompletion && rq.baselineSamples);   // v0.5.12: the pose check of the early stop
     fr.wantExt = rq.wantTrace && State::get().hiddenOn && hiddenIsRead(rq);   // v0.4.12: the hidden values of the game are recorded next to the position (report only)
     fr.hashFrom = rq.wantTrace ? 0 : (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0) ? rq.rejoinAfterTick : INT_MAX;
     if (t <= startCheckUntil(rq)) fr.hashFrom = 0;   // v0.5.9-alpha.3: the start check reads the hash of these ticks
@@ -381,7 +385,8 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             A.prev = ft ? A.lastPost : routeSnapshot(m_pl);
         }
         if (t > rq.hardLimitTick) {
-            rep.end = rq.toCompletion ? Termination::Invalid : Termination::Horizon;
+            // v0.5.12: a run without a horizon of its own (early-out over the whole level) has proven nothing here
+            rep.end = rq.toCompletion || rq.horizonTick == INT_MAX ? Termination::Invalid : Termination::Horizon;
             rep.invalidWhy = "the level did not end within " + std::to_string(rq.hardLimitTick) + " ticks";
             rep.invalidTick = t;
             return finish(rq);
@@ -437,7 +442,12 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             rep.physHashes.push_back(ft ? ft->physHash : physicsHash(m_pl));
         }
         if (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick && size_t(t) < rq.baselineHashes->size()) {
-            if (h == (*rq.baselineHashes)[size_t(t)]) { if (++A.equalRun == 1) A.equalStart = t; }
+            bool equal = h == (*rq.baselineHashes)[size_t(t)];
+            if (equal && rq.baselineSamples && size_t(t) < rq.baselineSamples->size()) {   // v0.5.12: rotation, hit box, vehicle
+                equal = gdfwr::fw::samePose((*rq.baselineSamples)[size_t(t)], ft ? ft->sample : sampleOf(m_pl));
+                if (!equal) A.poseBlocked = true;
+            }
+            if (equal) { if (++A.equalRun == 1) A.equalStart = t; }
             else if (rq.stopAtMismatch) { rep.end = Termination::Horizon; return finish(rq); }
             else A.equalRun = 0;
             if (A.equalRun >= rq.rejoinTicks) { rep.end = Termination::Rejoined; rep.rejoinStart = A.equalStart; return finish(rq); }

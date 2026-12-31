@@ -100,6 +100,15 @@ public:
     bool reportsDash = true;              // off: the samples never say "dashing" (the behaviour before 0.5.3)
     int restoreError = 0;
     long long restores = 0;
+    // v0.5.12: what the samples say about the pose (rotation, hit box, vehicle), which the toy's state hash does not hold. Unset = always the same.
+    std::function<void(gdfwr::Sample&, int t, const State&)> pose;
+    gdfwr::Sample sampleAt(int t, const State& s) const {
+        gdfwr::Sample m{float(t), float(s.y), float(s.vy), 0, 0, 0};
+        m.timeWarp = lvl.warpAt(t);
+        m.dashing = reportsDash && s.dash ? 1 : 0;
+        if (pose) pose(m, t, s);
+        return m;
+    }
 
     EnvironmentInfo environment() override {
         EnvironmentInfo e;
@@ -158,17 +167,19 @@ public:
         for (;; A.t++) {
             const int t = A.t;
             if (budget-- <= 0) { TrialReport p; p.pending = true; return p; }
-            if (t > rq.hardLimitTick) { rep.end = rq.toCompletion ? Termination::Invalid : Termination::Horizon; rep.invalidWhy = "limit reached"; rep.invalidTick = t; return done(rq); }
+            if (t > rq.hardLimitTick) { rep.end = rq.toCompletion || rq.horizonTick == INT_MAX ? Termination::Invalid : Termination::Horizon; rep.invalidWhy = "limit reached"; rep.invalidTick = t; return done(rq); }
             if (!rq.toCompletion && t > rq.horizonTick) { rep.end = Termination::Horizon; return done(rq); }
             uint64_t h = hashState(t, A.s);
             rep.finalHash = h;
-            if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back({float(t), float(A.s.y), float(A.s.vy), 0, 0, 0}); rep.samples.back().timeWarp = lvl.warpAt(t); rep.samples.back().dashing = reportsDash && A.s.dash ? 1 : 0; }
+            if (rq.wantTrace) { rep.hashes.push_back(h); rep.samples.push_back(sampleAt(t, A.s)); }
             if (reportsPhysics && rq.physFrom >= 0 && t >= rq.physFrom && t <= rq.physTo) {
                 if (rep.physFrom < 0) rep.physFrom = t;
                 rep.physHashes.push_back(hashPhys(A.s));
             }
             if (!rq.toCompletion && rq.baselineHashes && rq.rejoinAfterTick >= 0 && t >= rq.rejoinAfterTick && size_t(t) < rq.baselineHashes->size()) {
-                if (h == (*rq.baselineHashes)[size_t(t)]) { if (++A.equal == 1) A.eqStart = t; }
+                bool equal = h == (*rq.baselineHashes)[size_t(t)];
+                if (equal && rq.baselineSamples && size_t(t) < rq.baselineSamples->size()) equal = samePose((*rq.baselineSamples)[size_t(t)], sampleAt(t, A.s));
+                if (equal) { if (++A.equal == 1) A.eqStart = t; }
                 else if (rq.stopAtMismatch) { rep.end = Termination::Horizon; return done(rq); }
                 else A.equal = 0;
                 if (A.equal >= rq.rejoinTicks) { rep.end = Termination::Rejoined; rep.rejoinStart = A.eqStart; return done(rq); }

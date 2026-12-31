@@ -45,6 +45,7 @@ void putOptions(gdfwr::ByteWriter& w, const OptionsSnapshot& o, uint16_t format)
     if (format >= 10) w.i32(o.coarseStep);
     if (format >= 11) w.i32(o.maxWindow);
     if (format >= 12) w.u8(o.waveRetime);
+    if (format >= 13) { w.u8(o.earlyOut); w.i32(o.lookaheadTicks); }
 }
 void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     for (int* v : {&o.scanRange, &o.extendMax, &o.screenHorizon, &o.rejoinTicks, &o.confirmSmall, &o.repeats, &o.horizonPolicy, &o.baselineReplays, &o.canaryEvery}) *v = r.i32();
@@ -59,6 +60,7 @@ void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     if (format >= 10) o.coarseStep = r.i32();
     o.maxWindow = format >= 11 ? r.i32() : 24;
     o.waveRetime = format >= 12 && r.u8() != 0;
+    if (format >= 13) { o.earlyOut = r.u8() != 0; o.lookaheadTicks = r.i32(); }
 }
 
 }  // namespace
@@ -137,6 +139,7 @@ bool parseResult(const uint8_t* data, size_t size, ResultStore& out, std::string
     getOptions(r, h.options, format);
     if (h.options.windowModel != int(WindowModel::Strict) && h.options.windowModel != int(WindowModel::Linked)) return bad("the analysis header has an impossible window model");
     if (const int m = h.options.maxWindow; r.ok() && m != 24 && m != 12 && m != 8 && m != 3) return bad("the analysis header has an impossible max window");
+    if (h.options.lookaheadTicks < 0) return bad("the analysis header has an impossible lookahead");
     h.startedUtc = r.i64(); h.finishedUtc = r.i64(); h.trials = r.u64(); h.ticksSimulated = r.u64(); h.canaries = r.i32();
     if (!r.ok()) return bad("the analysis header is truncated");
 
@@ -355,7 +358,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
          ", \"pruneDead\": " + (p.pruneDead ? "true" : "false") + ", \"requireRealPlayback\": " + (p.requireRealPlayback ? "true" : "false") + ", \"maxTrials\": " + std::to_string(p.maxTrials) +
          ", \"windowModel\": " + esc(windowModelName(WindowModel(p.windowModel))) + ", \"tapRule\": " + (p.tapRule ? "true" : "false") + ", \"waveRule\": " + (p.waveRule ? "true" : "false") + ", \"waveLocal\": " + (p.waveLocal ? "true" : "false") + ", \"waveSize\": " + (p.waveSize ? "true" : "false") + ", \"waveRetime\": " + (p.waveRetime ? "true" : "false") + ", \"desyncRule\": " + (p.desyncRule ? "true" : "false") + ", \"desyncRange\": " + std::to_string(p.desyncRange) +
          ", \"shipRule\": " + (p.shipRule ? "true" : "false") + ", \"shipHorizon\": " + std::to_string(p.shipHorizon) + ", \"shipRange\": " + std::to_string(p.shipRange) +
-         ", \"coarseStep\": " + std::to_string(p.coarseStep) + ", \"maxWindow\": " + std::to_string(p.maxWindow) + "},\n";
+         ", \"coarseStep\": " + std::to_string(p.coarseStep) + ", \"earlyOut\": " + (p.earlyOut ? "true" : "false") + ", \"lookaheadTicks\": " + std::to_string(p.lookaheadTicks) + ", \"maxWindow\": " + std::to_string(p.maxWindow) + "},\n";
     o += "  \"run\": {\"startedUtc\": " + std::to_string(h.startedUtc) + ", \"finishedUtc\": " + std::to_string(h.finishedUtc) + ", \"trials\": " + std::to_string(h.trials) +
          ", \"ticksSimulated\": " + std::to_string(h.ticksSimulated) + ", \"canaries\": " + std::to_string(h.canaries) + ", \"complete\": " + (s.complete ? "true" : "false") +
          ", \"abortCode\": " + esc(s.abortCode) + ", \"abortMessage\": " + esc(s.abortMessage) + "},\n";

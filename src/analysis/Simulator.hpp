@@ -9,6 +9,7 @@
 //   hashes[t] / samples[t] = the state at the start of tick t, so a Died / LevelEnd trial has endTick + 1 entries.
 #pragma once
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -37,6 +38,12 @@ struct EnvironmentInfo {
     std::string refusal;           // non-empty: this game / level cannot be analysed, and why
 };
 
+// v0.5.12: the parts of player 1 that the state hash (player-core-v1) does not hold but an early stop must see agree: rotation, size of the hit box, vehicle. The same
+// comparison, with the same half degree, as the checkpoint check (PracticeStart.cpp).
+inline bool samePose(const Sample& a, const Sample& b) {
+    return std::fabs(std::remainder(double(a.rot1) - double(b.rot1), 360.0)) <= 0.5 && a.rw1 == b.rw1 && a.rh1 == b.rh1 && a.mode1 == b.mode1;
+}
+
 struct TrialRequest {
     uint64_t id = 0;                                   // the same id on every call that continues a run that answered `pending`
     const std::vector<InputEvent>* inputs = nullptr;   // the COMPLETE input list of this trial, in application order
@@ -59,6 +66,8 @@ struct TrialRequest {
     int rejoinAfterTick = -1;
     int rejoinTicks = 60;
     const std::vector<uint64_t>* baselineHashes = nullptr;
+    // v0.5.12: with baselineHashes: a tick only counts as equal when samePose() holds too. nullptr = the hash alone.
+    const std::vector<Sample>* baselineSamples = nullptr;
     // With the three fields above: stop (Termination::Horizon) at the FIRST tick >= rejoinAfterTick whose state hash is not the baseline's. For a caller that only
     // accepts a run which is equal from rejoinAfterTick on, nothing after that tick can change the answer.
     bool stopAtMismatch = false;

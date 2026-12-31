@@ -3,6 +3,11 @@ sup!
 Target: **Geometry Dash 2.2091**, **Geode SDK 6.2.0** (as `mod.json` requires; Geode CLI 4.0.0 or newer). Language: C++23.
 Concept and specification: the owner. Specification review and this implementation: Claude.
 
+## Long levels (0.5.12)
+- A run of a moved click stops as soon as it is back on the verified run ("Rejoin length"), and is never followed more than "Lookahead after a moved click" (3 s) past the click.
+- **A death later than the lookahead is not seen.** Set "How far a shifted click is followed" to thorough to check a window that matters.
+- **Turn on "Use Practice Mode" for long levels.** Without it every run replays the level from 0% up to its click, which is most of the time on a 7-minute level.
+
 ## Ship windows (0.5.7-alpha.4)
 **Not run in Geometry Dash.** Ship clicks have their own rule, because momentum makes the older ones read too wide or too narrow. The rule set, settings and limits are in `docs/SHIP_RULES.md`.
 
@@ -61,7 +66,7 @@ Everything that depends on a GD 2.2091 / Geode 6.0.0 binding name is marked `[BI
 ### The real risks of the design (0.4.0)
 The old risk (restoring game states with practice checkpoints) is gone: every run now starts from the level start. What remains, all stated in `docs/ANALYSIS_STATUS.md`:
 1. **Is the silent replay the real game?** Not assumed: Analyze refuses to measure unless the unchanged macro replays identically several times AND equals a real playback of it tick by tick; the first difference is reported. Nothing is tuned to make it agree.
-2. **The state hash is `player-core-v1`, not the full game state**, and the **route signature sees player-state changes only** (no orb / pad / trigger hooks). Edge samples are therefore confirmed by runs to the end of the level, and every result says what it covers.
+2. **The state hash is `player-core-v1`, not the full game state**, and the **route signature sees player-state changes only** (no orb / pad / trigger hooks). Since 0.5.12 the confirming runs trust it: they stop once back on the verified run, or at the lookahead limit (see below). Only the thorough setting confirms by runs to the end of the level, and every result says what it covers.
 3. **No fast tier yet.** Every run replays from the level start: correct, but slow on long macros. Speed has not been measured in the game.
 
 ## What changed in 0.4.15 (the report: a wave release shows one ring although two release ticks work)

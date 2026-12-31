@@ -209,6 +209,17 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
                       "wave click that fails is tried again with the later wave clicks moved, and counts when the wave is then still alive for the next " + std::to_string(fw::kWaveRetimeTurns) +
                       " clicks after its partner. The window is the ticks at which the turn can be made with the clicks before it as recorded. Such a tick is flagged DESYNC and the note "
                       "of its window says how far the later clicks moved. It does not mean that the level can be finished from there. The setting 'Wave: keep the height when a click moves' turns this off.");
+    if (r->header.options.earlyOut)
+        out.push_back("EARLY STOP: a run stops, as a pass, once it is back on the verified run for " + std::to_string(r->header.options.rejoinTicks) +
+                      " ticks in a row (marked 'rejoined' in the exports). The state compared is the position, speed, gravity, mode flags and held button, and for player 1 also the "
+                      "rotation, hit box and vehicle. It is not the whole state of the game. The setting 'thorough' turns this off.");
+    if (r->header.options.lookaheadTicks > 0) {
+        char b[24];
+        std::snprintf(b, sizeof b, "%.3g", double(r->header.options.lookaheadTicks) / double(kTps));
+        out.push_back(std::string("LOOKAHEAD: no moved click was followed more than ") + b + " s past the last changed click, also where a line here says 'to the end'. A run alive "
+                      "there counts as a pass, and a death later in the level is NOT seen: a window can read wider than it is, above all in wave and ship. The window's note "
+                      "lists the offsets this decided. Set 'Lookahead after a moved click' to Full Level to follow them to the end.");
+    }
     if (r->header.options.shipRule)
         out.push_back("SHIP RULE: the ship has momentum, so a click that is moved leaves it higher or lower than recorded. A moved ship click that fails with the rest of the recording "
                       "unchanged is tried again with the next inputs re-timed by a few ticks, and counts when the ship is then still alive " + std::to_string(r->header.options.shipHorizon) +

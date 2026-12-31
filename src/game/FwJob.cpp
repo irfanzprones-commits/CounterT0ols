@@ -6,6 +6,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 
 #include "core/FileIO.hpp"   // writeResultFiles
 #include "core/Profiler.hpp"
@@ -19,6 +20,14 @@ double nowMs() {
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 }  // namespace
+
+// "analysis-horizon-seconds": seconds, or "Full Level" (0 = no cap). Anything else counts as the default of 3 seconds.
+static int lookaheadTicks(std::string const& s) {
+    if (s == "Full Level") return 0;
+    double seconds = std::strtod(s.c_str(), nullptr);
+    if (!(seconds > 0.0 && seconds <= 600.0)) seconds = 3.0;
+    return int(std::lround(seconds * double(gdfwr::kTps)));
+}
 
 FwSettings readFwSettings() {
     auto* m = Mod::get();
@@ -56,6 +65,9 @@ FwSettings readFwSettings() {
     o.shipRange = clampInt(m->getSettingValue<int64_t>("fw-ship-range"), 1, 12);
     auto h = m->getSettingValue<std::string>("fw-horizon");
     o.search.horizon = h == "screen" ? gdfwr::fw::HorizonPolicy::Screen : h == "thorough" ? gdfwr::fw::HorizonPolicy::Thorough : gdfwr::fw::HorizonPolicy::ConfirmEdges;
+    // v0.5.12: stop a run once it is back on the verified path, and never follow one further than the lookahead (analysis/Search.hpp; neither applies to "thorough")
+    o.search.earlyOut = true;
+    o.search.lookaheadTicks = lookaheadTicks(m->getSettingValue<std::string>("analysis-horizon-seconds"));
     // v0.4.15: the grid test (analysis/Engine.hpp): every combination of a few chosen clicks, after the windows
     o.gridTicks = gdfwr::fw::parseTickList(m->getSettingValue<std::string>("fw-grid-ticks"), o.gridError);
     o.gridRange = clampInt(m->getSettingValue<int64_t>("fw-grid-range"), 1, gdfwr::fw::kGridMaxRange);
@@ -601,6 +613,9 @@ void FwAnalysisJob::buildFile() {
     const std::string restarts = m_sim->dirtyStarts() > 0 ? std::to_string(m_sim->dirtyStarts()) + " run(s) did not start like the baseline after a restart of the level. Each was restarted again; "
                                                           "a run that still did not was thrown away." : std::string();
     if (!restarts.empty()) store.notes.push_back(restarts);
+    // v0.5.12: does the early stop work in this level? If nearly every run goes to its horizon, and mostly because of rotation or hit box, this line shows it.
+    log::info("GDFWR-PROFILE early-out: {} run(s) stopped back on the verified path, {} followed to their horizon ({} of those held back by rotation / hit box only)",
+              m_sim->earlyStops(), m_sim->cappedRuns(), m_sim->poseBlockedRuns());
     if (m_practice.active && m_practice.x > 0.f && size_t(m_practice.tick) < base.samples.size() && std::fabs(base.samples[size_t(m_practice.tick)].x1 - m_practice.x) > 60.f)
         store.notes.push_back("Your checkpoint was not on the macro's path: at its tick the checkpoint is at x " + std::to_string(int(m_practice.x)) + " and the macro at x " +
                               std::to_string(int(base.samples[size_t(m_practice.tick)].x1)) + ".");

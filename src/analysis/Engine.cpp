@@ -25,6 +25,9 @@ OptionsSnapshot snapshotOf(const EngineOptions& o) {
     s.confirmSmall = o.search.confirmSmall;
     s.repeats = o.search.repeats;
     s.horizonPolicy = int(o.search.horizon);
+    const bool limits = o.search.horizon != HorizonPolicy::Thorough;   // v0.5.12: "thorough" runs every passing shift to the end of the level
+    s.earlyOut = limits && o.search.earlyOut;
+    s.lookaheadTicks = limits ? std::max(0, o.search.lookaheadTicks) : 0;
     s.windowModel = int(o.search.model);
     s.tapRule = o.tapRule;
     s.waveRule = o.waveRule && o.search.model == WindowModel::Linked;   // the rule moves a LINKED partner: with the strict model there is nothing to move

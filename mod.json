@@ -6,7 +6,7 @@
 		"android": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v0.5.11-alpha.2",
+	"version": "v0.5.12",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -310,12 +310,25 @@
 		"fw-horizon": {
 			"type": "string",
 			"name": "How far a shifted click is followed",
-			"description": "screen: about 2 seconds after the click (fast; a death later in the level is missed). confirm-edges (default): short runs find the window, then the passes that decide its edges (and every pass of a window of 4 ticks or less) are re-run to the end of the level. thorough: every passing shift is re-run to the end of the level (slowest).",
+			"description": "screen: about 2 seconds after the click (fast; a death later in the level is missed). confirm-edges (default): short runs find the window, then the passes that decide its edges (and every pass of a window of 4 ticks or less) are followed further: until they are back on the verified run, or for the time set in \"Lookahead after a moved click\". thorough: every passing shift is re-run to the end of the level, with no early stop and no lookahead limit (slowest).",
 			"default": "confirm-edges",
 			"one-of": [
 				"confirm-edges",
 				"screen",
 				"thorough"
+			]
+		},
+		"analysis-horizon-seconds": {
+			"type": "string",
+			"name": "Lookahead after a moved click (seconds)",
+			"description": "3 (default, 720 ticks): a moved click that is still alive this long after the last changed click passes, and is not followed further. A death later than that is NOT seen, so a window can read wider than it is, above all in wave and ship. Full Level: follow to the end of the level (much slower on long levels). In both cases a run stops as soon as it is back on the verified run. Not used by the thorough setting of \"How far a shifted click is followed\".",
+			"default": "3",
+			"one-of": [
+				"2",
+				"3",
+				"5",
+				"10",
+				"Full Level"
 			]
 		},
 		"fw-screen-ticks": {
@@ -329,7 +342,7 @@
 		"fw-rejoin-ticks": {
 			"type": "int",
 			"name": "Rejoin length (ticks)",
-			"description": "A short run stops early once its state has equalled the verified run for this many ticks in a row. Shorter = faster; the passes that decide a window's edges are re-run to the end of the level anyway (see the horizon setting).",
+			"description": "A run stops early, as a pass, once its state (also rotation, hit box and vehicle of player 1) has equalled the verified run for this many ticks in a row after the last changed click. Shorter = faster.",
 			"default": 24,
 			"min": 8,
 			"max": 240

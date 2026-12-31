@@ -53,6 +53,7 @@ private:
         int t = 0;
         size_t next = 0;
         int equalRun = 0, equalStart = -1;
+        bool poseBlocked = false;        // v0.5.12: a tick with the baseline's hash but another rotation / hit box / vehicle
         int prefix = 0;                  // v0.4.7: ticks before this one run the baseline's inputs (TrialRequest::prefixSafeUntilTick); 0 = no hint
         bool prefixDone = false;         // the route of the prefix has been taken over
         RouteSnapshot prev;
@@ -75,6 +76,10 @@ public:
     std::string snapshotBlocker() const override;
     // v0.5.9-alpha.3: how often a run did not start like the baseline and was restarted
     int dirtyStarts() const { return m_dirtyStarts; }
+    // v0.5.12: of the runs that may stop early: stopped back on the verified path / followed to their horizon / of those, held back by rotation or hit box alone
+    int earlyStops() const { return m_earlyStops; }
+    int cappedRuns() const { return m_cappedRuns; }
+    int poseBlockedRuns() const { return m_poseBlockedRuns; }
     // ... and where the run that is in flight is, for the progress window (tick = -1: no run is in flight). last = the baseline's last tick, or this run's horizon.
     struct LiveRun { int tick = -1, last = -1; bool fromCheckpoint = false; };
     LiveRun liveRun() const;
@@ -90,6 +95,7 @@ private:
     std::vector<uint64_t> m_refHashes;
     std::vector<gdfwr::fw::InputEvent> m_refInputs;
     int m_dirtyStarts = 0;
+    int m_earlyStops = 0, m_cappedRuns = 0, m_poseBlockedRuns = 0;
     StepProbe m_probe;
     bool m_envReady = false;
     gdfwr::fw::EnvironmentInfo m_env;

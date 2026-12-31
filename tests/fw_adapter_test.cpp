@@ -735,6 +735,68 @@ static void testConfirmationProtectsAgainstAHashThatMissesState() {
 }
 
 
+// v0.5.12: early-out on the confirming runs too, through the real adapter.
+static void testEarlyOutNeedsThePoseAndAFullLevelRunStopsAtTheSafetyLimit() {
+    Rig r;
+    r.game.obstacles = {{230, 161, 170}};
+    r.sim.environment();
+    auto base = macro({{165, 1}, {180, 0}});
+    auto b = run(r.sim, base, full(), 1);
+    CHECK(b.end == F::Termination::LevelEnd);
+    auto moved = macro({{164, 1}, {180, 0}});
+    F::TrialRequest rq;
+    rq.baselineHashes = &b.hashes;
+    rq.baselineSamples = &b.samples;
+    rq.rejoinAfterTick = 166;
+    rq.rejoinTicks = 10;
+    auto t = run(r.sim, moved, rq, 2);                                  // no horizon of its own ("Full Level")
+    CHECK(t.end == F::Termination::Rejoined && t.rejoinStart == 185);
+    CHECK_EQ(r.sim.earlyStops(), 1);
+    auto turned = b.samples;
+    for (auto& s : turned) s.rot1 += 90.f;                              // same hashes, another rotation
+    rq.baselineSamples = &turned;
+    rq.horizonTick = 600;
+    auto u = run(r.sim, moved, rq, 3);
+    CHECK(u.end == F::Termination::Horizon && u.endTick == 600);
+    CHECK_EQ(r.sim.cappedRuns(), 1);
+    CHECK_EQ(r.sim.poseBlockedRuns(), 1);
+    rq.horizonTick = INT_MAX;                                           // never rejoins, and the safety limit comes before the level end: not a pass
+    rq.hardLimitTick = 400;
+    auto v = run(r.sim, moved, rq, 4);
+    CHECK(v.end == F::Termination::Invalid && v.invalidWhy.find("did not end") != std::string::npos);
+}
+// The price of early-out, made concrete with the level of the test above: the state hash does not cover everything, and the confirming runs no longer go to the end.
+static F::WindowRecord earlyOutWindow(int rejoinTicks, F::HorizonPolicy policy) {
+    Rig r;
+    r.game.obstacles = {{230, 161, 170}};
+    auto in = macro({{165, 1}, {180, 0}});
+    F::EngineOptions o;
+    o.canaryEvery = 0;
+    o.search.rejoinTicks = rejoinTicks;
+    o.search.earlyOut = true;
+    o.search.lookaheadTicks = 720;
+    o.search.horizon = policy;
+    F::Engine e(r.sim, in, o, F::ResultHeader{});
+    e.run();
+    return e.result().records[0];
+}
+static void testTheLookaheadSettingReachesTheSearch() {
+    auto& strings = geode::Mod::stubStrings();
+    for (auto const& [text, ticks] : std::initializer_list<std::pair<const char*, int>>{{"2", 480}, {"3", 720}, {"10", 2400}, {"Full Level", 0}, {"", 720}, {"nonsense", 720}}) {
+        strings["analysis-horizon-seconds"] = text;
+        auto const s = G::readFwSettings();
+        CHECK(s.engine.search.earlyOut);
+        CHECK_EQ(s.engine.search.lookaheadTicks, ticks);
+    }
+    strings.erase("analysis-horizon-seconds");
+}
+static void testEarlyOutTrustsTheStateHash() {
+    const F::IntervalSet truth = F::IntervalSet::fromPieces({{-4, 5}});
+    CHECK(!(earlyOutWindow(24, F::HorizonPolicy::ConfirmEdges).effective == truth));   // 24 equal ticks are over before the obstacle: the window reads too wide
+    CHECK(earlyOutWindow(60, F::HorizonPolicy::ConfirmEdges).effective == truth);      // a longer rejoin length reaches the obstacle
+    CHECK(earlyOutWindow(24, F::HorizonPolicy::Thorough).effective == truth);          // thorough does not use early-out
+}
+
 // ---- v0.4.7: the unchanged prefix, the clock poll and the repeats option ---------------------------------------------------------------------------------------------------
 // What these prove: a run that is told its prefix is the baseline's (TrialRequest::prefixSafeUntilTick) reports EXACTLY what the same run reports without the hint (end, ticks,
 // hashes, route with its ticks, final hash, cost); the engine's measurement is the same with and without the hints; and the options that cut work say so in the result.
@@ -2699,6 +2761,9 @@ int main() {
     testDeath();
     testHorizonAndLimits();
     testRejoin();
+    testEarlyOutNeedsThePoseAndAFullLevelRunStopsAtTheSafetyLimit();
+    testEarlyOutTrustsTheStateHash();
+    testTheLookaheadSettingReachesTheSearch();
     testPhysicsHashIsNotTheHeldFlag();
     testPhysicsWindow();
     testRouteEvents();

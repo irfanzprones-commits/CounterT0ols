@@ -156,6 +156,8 @@ struct OptionsSnapshot {          // every setting that can change a result
     bool shipRule = false;        // the ship rule (v0.5.6, Search.hpp). Files of format 1 to 8 were made without it.
     int shipHorizon = 0, shipRange = 0;   // its survival time and correction range; 0 with the rule off
     int coarseStep = 0;           // v0.5.10: coarse-to-fine step, 0 = every offset run. Files of format 1 to 9 were made without it.
+    bool earlyOut = false;        // v0.5.12: runs stop once back on the verified path (Search.hpp). Files of format 1 to 12 were made without it.
+    int lookaheadTicks = 0;       // v0.5.12: the lookahead cap in ticks, 0 = the whole level. Files of format 1 to 12 had no cap.
     int maxWindow = 24;           // v0.5.11: the "max window to measure" preset (24, 12, 8, 3). Files of format 1 to 10 were made with 24.
     int baselineReplays = 2, canaryEvery = 40;
     bool pruneDead = true, requireRealPlayback = false;

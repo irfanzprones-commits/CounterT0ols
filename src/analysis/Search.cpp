@@ -691,6 +691,7 @@ void InputSearch::acceptDesync(const Query& q, const Outcome& o) {
     s.deathTick = -1;
     s.routeIndex = -1;
     s.flags |= SampleFlag::Desync;
+    if (o.proof == PassProof::Local && cappedByLookahead(q)) capped_.insert(q.tau); else capped_.erase(q.tau);
     s.partnerTau = q.nextShift == q.tau ? kPartnerAsTau : int16_t(q.nextShift);
     screen_[q.tau] = o;
     confirm_[q.tau] = o;
@@ -762,7 +763,68 @@ int InputSearch::prefixSafeTick(const std::vector<InputEvent>& list) const {
     return int(std::max<long long>(0, std::min<long long>(first, INT_MAX)));
 }
 
+// The last tick at which `list` and the recorded inputs differ: the old and the new tick of every input that moved, including a release that only came along.
+int InputSearch::lastDifferingTick(const std::vector<InputEvent>& list) const {
+    std::map<uint32_t, int> at;
+    for (const auto& e : list) at[e.seq] = e.tick;
+    int last = 0;
+    for (const auto& e : inputs_) {
+        const auto it = at.find(e.seq);
+        if (it == at.end()) last = std::max(last, e.tick);
+        else if (it->second != e.tick) last = std::max({last, e.tick, it->second});
+    }
+    return last;
+}
+
+bool InputSearch::limitFollow(TrialRequest& rq, const Query& q, const std::vector<InputEvent>& list) const {
+    if (opt_.horizon == HorizonPolicy::Thorough || q.remove || (q.desync && dashPress())) return false;
+    if (!opt_.earlyOut && opt_.lookaheadTicks <= 0) return false;
+    const int last = std::max(lastChanged(q), lastDifferingTick(list));
+    bool cut = false;
+    if (opt_.lookaheadTicks > 0) {
+        // never before the last moved input has acted, the press's physics has been read, or a recorded dash has been released
+        long long floor = std::max<long long>((long long)last + 1, (long long)rq.physTo + 1);
+        if (dashPress()) floor = std::max<long long>(floor, releaseTick_);
+        const long long cap = std::min<long long>(std::max<long long>((long long)last + opt_.lookaheadTicks, floor), opt_.hardLimitTick);
+        if (rq.toCompletion || cap < rq.horizonTick) {
+            // a cap at or past the end of the recorded run cuts nothing: that run goes to the end of the level
+            cut = cap < base_.endTick;
+            if (cut) { rq.toCompletion = false; rq.horizonTick = int(cap); }
+        }
+    }
+    if (opt_.earlyOut) {
+        if (rq.rejoinAfterTick < 0) {
+            rq.toCompletion = false;       // horizonTick stays INT_MAX without a cap: the run ends at the level end, a death or the rejoin
+            rq.rejoinAfterTick = last + 1;
+            rq.rejoinTicks = opt_.rejoinTicks;
+            rq.baselineHashes = &base_.hashes;
+        }
+        rq.baselineSamples = &base_.samples;
+    }
+    return cut;
+}
+
+bool InputSearch::cappedByLookahead(const Query& q) const {
+    if (opt_.lookaheadTicks <= 0) return false;
+    const std::vector<InputEvent> list = trialInputs(q);
+    TrialRequest rq;
+    fillRules(rq, q, list);
+    return limitFollow(rq, q, list);
+}
+
+// A confirming run of a screening run that already stopped on the verified path, or at the cap, is the same request again: the game would give the same answer.
+bool InputSearch::confirmWouldRepeat(const Query& q, const Outcome& o) const {
+    if (!opt_.earlyOut || opt_.horizon != HorizonPolicy::ConfirmEdges || q.remove || !o.pass()) return false;
+    if (o.proof == PassProof::Rejoined) return true;
+    return o.proof == PassProof::Local && opt_.lookaheadTicks > 0 && opt_.lookaheadTicks <= opt_.screenHorizon;
+}
+
 void InputSearch::fillRequest(TrialRequest& rq, const Query& q, const std::vector<InputEvent>& list) const {
+    fillRules(rq, q, list);
+    limitFollow(rq, q, list);
+}
+
+void InputSearch::fillRules(TrialRequest& rq, const Query& q, const std::vector<InputEvent>& list) const {
     rq.inputs = &list;
     rq.startTick = 0;
     rq.prefixSafeUntilTick = prefixSafeTick(list);
@@ -1021,7 +1083,11 @@ void InputSearch::feed(const Query& q, const Outcome& o) {
         confirm_[q.tau] = o;
         confirmed_.insert(q.tau);
         SampleRec& s = samples_[q.tau];
-        if (o.pass()) { s.flags |= SampleFlag::Confirmed; s.proof = PassProof::Completed; }
+        if (o.pass()) {
+            s.flags |= SampleFlag::Confirmed;
+            s.proof = o.proof;                      // v0.5.12: not always the level end any more (early-out, lookahead)
+            if (o.proof == PassProof::Local && cappedByLookahead(q)) capped_.insert(q.tau); else capped_.erase(q.tau);
+        }
         else if (o.verdict == Verdict::Invalid) { unknown_ = true; if (unknownWhy_.empty()) unknownWhy_ = "a confirming run could not be judged: " + o.note; }
         else {   // the screening run called it a pass, the run to the end of the level did not
             pass_.remove(q.tau);
@@ -1037,6 +1103,8 @@ void InputSearch::feed(const Query& q, const Outcome& o) {
     }
     recordScreen(q, o);
     noteFailure(q, o);
+    if (o.pass() && o.proof == PassProof::Local && cappedByLookahead(q)) capped_.insert(q.tau); else capped_.erase(q.tau);
+    if (confirmWouldRepeat(q, o)) { confirm_[q.tau] = o; confirmed_.insert(q.tau); samples_[q.tau].flags |= SampleFlag::Confirmed; }
     // v0.4.8: a local run IS the decision (it was made with the horizon it will be judged by), so a pass needs no confirming run to the end of the level
     if (residualLocal(q) && o.pass()) { localTaus_.insert(q.tau); confirm_[q.tau] = o; confirmed_.insert(q.tau); }
     // the wave rule: the same offset again with the partner's next move, until one passes or none can differ
@@ -1191,6 +1259,7 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
     w.resolution = 1;
     w.toCompletion = opt_.horizon != HorizonPolicy::Screen;
     w.screenHorizon = opt_.screenHorizon;
+    if (opt_.lookaheadTicks > 0 && opt_.horizon != HorizonPolicy::Thorough) w.screenHorizon = std::min(w.screenHorizon, opt_.lookaheadTicks);
     // v0.4.8: an edge of the window that was decided by a local run was not confirmed to the end of the level; the horizon it was followed to is the next click of the player
     for (const auto& p : pass_.pieces())
         if (localTaus_.count(p.lo) || localTaus_.count(p.hi)) {
@@ -1213,6 +1282,12 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
                 w.screenHorizon = std::max(0, (end == INT_MAX ? base_.endTick : end) - inputs_[partner_].tick);
             }
     if (!waveMoves_.empty()) w.desyncNextTick = inputs_[partner_].tick;
+    // v0.5.12: an edge that was only followed to the lookahead cap does not claim the end of the level
+    for (const auto& p : pass_.pieces())
+        if (capped_.count(p.lo) || capped_.count(p.hi)) {
+            w.toCompletion = false;
+            w.screenHorizon = opt_.lookaheadTicks;
+        }
     for (const auto& [t, s] : samples_) w.samples.push_back(s);
     w.runs = runs_;
     int lo = 0, hi = 0;
@@ -1231,6 +1306,15 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
         if (!ts.empty()) {
             const std::string why = "wave rule: the offsets " + ts + " leave half a tick of height that no whole tick can pay back, so they were judged until the next click of the player (tick " +
                                     std::to_string(localHorizonTick_) + "), not to the end of the level";
+            w.note = w.note.empty() ? why : w.note + "; " + why;
+        }
+    }
+    if (!capped_.empty()) {
+        std::string ts;
+        for (int t : capped_) if (pass_.contains(t)) ts += (ts.empty() ? "" : ", ") + std::string(t > 0 ? "+" : "") + std::to_string(t);
+        if (!ts.empty()) {
+            const std::string why = "lookahead: the offsets " + ts + " were alive " + std::to_string(opt_.lookaheadTicks) +
+                                    " ticks past the last moved click and were not followed further; a death later in the level is not seen";
             w.note = w.note.empty() ? why : w.note + "; " + why;
         }
     }

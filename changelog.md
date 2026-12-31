@@ -1,3 +1,15 @@
+# 0.5.12 - long levels: early-out on equal state, lookahead limit
+**Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs). The numbers below are from the toy game.
+- **Early-out on every run of a moved click.** It stops, as a pass, once its state has equalled the verified run for "Rejoin length" ticks (24) after the last changed click. Before, only the short screening runs did this and the confirming runs went to the end of the level. Player 1's rotation, hit box and vehicle must be equal too.
+- **New setting** "Lookahead after a moved click (seconds)" (`analysis-horizon-seconds`): 2, 3 (default, 720 ticks), 5, 10 or Full Level. A moved click still alive that long after the last changed click passes and is not followed further.
+- **No second run.** A screening run that already stopped this way is not repeated as a confirming run.
+- **What you give up.** A death later than the lookahead is not seen, so a window can read wider than it is, above all in wave and ship. The window's note lists such offsets. The state hash does not hold the whole state of the game: a test with the fake game passes a press at 24 equal ticks that dies later (60 ticks catches it).
+- **To check a window that matters:** set "How far a shifted click is followed" to thorough. It uses neither.
+- **Still to the end of the level:** the baseline replays, the baseline re-check ("every N runs"), the proof of dead clicks, the run that proves each checkpoint, and the grid test.
+- **How much faster (toy, 100800 ticks, 40 clicks, same windows).** From 0%: only 1.3x, because every run still replays the level up to its click. With Use Practice Mode: 2.5x, and 13x against the earlier version without it.
+- **Fixed.** Max window below 24: tight clicks inside a spam section that is over the limit now read as the section does (the failing test `max_window_spam_section_reads_the_capped_median_of_the_full_one`).
+- **Analyze again.** Result format 13; an unfinished older result is not continued. Versions before this one cannot read the analysis of a file saved by this one.
+
 # 0.5.11-alpha.2 - wave rule: a loose wave in a narrow gap no longer reads 1
 **Not run in Geometry Dash** (Geode-free suites; glue syntax check against stubs). The numbers below are from the toy game.
 - **The report.** Big wave in a one-block gap, flown as wide as the gap: every click read 1 at 1x, 2x, 3x and 4x.

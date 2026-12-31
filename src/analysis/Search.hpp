@@ -163,6 +163,14 @@ struct SearchOptions {
     // as with the option off. Not used for clicks of the wave rule (odd and even offsets differ there), the ship rule, a dash orb, or with HorizonPolicy::Thorough.
     // 0 or 1 (the library default) = every offset is run.
     int coarseStep = 0;
+    // v0.5.12, EARLY-OUT AND LOOKAHEAD (long levels). Neither applies with HorizonPolicy::Thorough, to the comparison run without a click, or (the cap) to a dash press check.
+    // earlyOut: EVERY run that follows a moved click (not only the screening runs) stops as soon as the state has equalled the baseline's for `rejoinTicks` ticks after
+    // the last input that differs, hash and pose (samePose). The later inputs are the recorded ones, so the rest of the run is the baseline's as far as those two see.
+    // A screening run that stopped this way (or at the cap) is not run a second time as a confirming run: the two requests would be the same.
+    bool earlyOut = false;
+    // lookaheadTicks > 0: no such run is followed more than this many ticks past the last input that differs. A run that is alive there passes with PassProof::Local:
+    // a death further on is NOT seen. 0 = no cap (the whole level).
+    int lookaheadTicks = 0;
 };
 
 // Pieces of up to this many ticks have every pass confirmed when the desync rule is on (the same size up to which a ring is drawn).
@@ -298,6 +306,11 @@ private:
     std::optional<Query> nextDesyncQuery();
     // wave re-timing (v0.5.11-alpha.2); Moves = {partner, the click after it, every later wave click}
     std::optional<std::vector<InputEvent>> waveMoved(int tau, const std::array<int, 3>& m) const;   // nullopt: the order of inputs would change, or one would leave the level
+    void fillRules(TrialRequest& rq, const Query& q, const std::vector<InputEvent>& list) const;   // the request of each rule, before early-out and lookahead
+    bool limitFollow(TrialRequest& rq, const Query& q, const std::vector<InputEvent>& list) const;  // applies them; true = the cap cut the run short
+    int lastDifferingTick(const std::vector<InputEvent>& list) const;
+    bool cappedByLookahead(const Query& q) const;
+    bool confirmWouldRepeat(const Query& q, const Outcome& o) const;
     int waveHorizon(const std::array<int, 3>& m) const;            // the tick a re-flown run is followed to; INT_MAX = the level end
     bool diesTheSameWave(int tau, const std::array<int, 3>& m) const;
     bool beginWaveRetime(int tau);                                 // true: a run is now pending
@@ -336,6 +349,7 @@ private:
     int checkTau_ = 0;
     bool ship_ = false;                           // the ship rule applies to this input
     size_t fix1_ = kNoInput, fix2_ = kNoInput;    // ship rule: F1 and F2
+    std::set<int> capped_;                        // v0.5.12: offsets whose deciding pass stopped at the lookahead cap
     int shipHorizonTick_ = 0;                     // ship rule: the tick every recovery run is followed to
     std::map<int, std::vector<ShipFailure>> shipFailures_;
     std::map<int, Moves> shipMoves_;              // offset -> the moves of the recovery run that accepted it
