@@ -2,8 +2,11 @@
 // display frames and the game's actions are held meanwhile (Bridge.hpp holdGameActions), so every effect spawned in a run stays in the scene until a frame goes by.
 // Only functions that draw are hooked. Mode, speed, gravity, size and dual mode are changed by other functions, which are not touched.
 // Outside the silent replay every hook passes the call on unchanged.
-// Not hooked because they are inlined on Windows (no address in the 2.2091 bindings): PlayLayer::addCircle, PlayerObject::spawnCircle2.
+// PlayLayer::addCircle and PlayerObject::spawnCircle2 are inlined on Windows (no address in the 2.2091 bindings), so they cannot be hooked. Their waves are caught
+// at the class level instead: CCCircleWave::draw (below). Particles that mode changes start inside their own code are caught by CCParticleSystem::update.
 #include <Geode/Geode.hpp>
+#include <Geode/modify/CCCircleWave.hpp>
+#include <Geode/modify/CCParticleSystem.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/GameObject.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -66,5 +69,24 @@ class $modify(GdfwrObjectEffects, GameObject) {
     void playShineEffect() {
         if (G::isSilentReplay()) return;
         GameObject::playShineEffect();
+    }
+};
+
+// Every circle wave, including the ones the inlined PlayLayer::addCircle and PlayerObject::spawnCircle2 create. CCCircleWave has no update(float): the radius is driven by an
+// action (updateTweenAction) and removal by the same action, so those keep running and the waves still remove themselves. Only the drawing is skipped.
+// init(...) is not hooked: making it fail would make create() return null, and the inlined callers do not check for that.
+class $modify(GdfwrCircleWaveEffects, CCCircleWave) {
+    void draw() {
+        if (G::isSilentReplay()) return;
+        CCCircleWave::draw();
+    }
+};
+
+// Every particle system, including the ones a mode change starts inside its own code (switchedToMode and the like). Nothing is created or destroyed here, so no caller
+// can see a null: the systems just do not advance (and do not draw) until the silent replay is over, and carry on from there. Menus are not running then.
+class $modify(GdfwrParticleEffects, CCParticleSystem) {
+    void update(float dt) {
+        if (G::isSilentReplay()) return;
+        CCParticleSystem::update(dt);
     }
 };

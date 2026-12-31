@@ -96,7 +96,8 @@ class CCLayer : public CCNode {};
 class CCLayerColor : public CCLayer { public: static CCLayerColor* create(ccColor4B, float, float) { return new CCLayerColor; } };
 class CCSprite : public CCNode { public: static CCSprite* create(char const* = nullptr) { return new CCSprite; } void setColor(ccColor3B) {} void setOpacity(uint8_t) {} void setScaleX(float) {} void setScaleY(float) {} };
 class CCSpriteBatchNode : public CCNode {};
-class CCParticleSystem : public CCNode {};
+class CCParticleSystem : public CCNode { public: virtual void update(float) {} };
+class CCCircleWave : public CCNode { public: virtual void draw() {} };
 class CCMenu : public CCLayer { public: static CCMenu* create() { return new CCMenu; } };
 class CCLabelBMFont : public CCSprite {
 public:
