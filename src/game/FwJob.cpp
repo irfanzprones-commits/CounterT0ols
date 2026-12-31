@@ -29,6 +29,8 @@ static int lookaheadTicks(std::string const& s) {
     return int(std::lround(seconds * double(gdfwr::kTps)));
 }
 
+constexpr double kTurboSliceMs = 100.0;   // v0.5.13: the least time per frame with "analysis-turbo-frames" (about 10 progress updates a second)
+
 FwSettings readFwSettings() {
     auto* m = Mod::get();
     auto clampInt = [](int64_t v, int64_t lo, int64_t hi) { return int(std::clamp(v, lo, hi)); };
@@ -48,6 +50,9 @@ FwSettings readFwSettings() {
     }
     s.minSliceMs = double(clampInt(m->getSettingValue<int64_t>("fw-min-slice-ms"), 4, 200));
     s.hideWorld = m->getSettingValue<bool>("fw-hide-world");
+    s.turboFrames = m->getSettingValue<bool>("analysis-turbo-frames");
+    s.fastSim = m->getSettingValue<bool>("fw-fast-sim");
+    s.fastAuditEvery = int(std::clamp<int64_t>(m->getSettingValue<int64_t>("fw-fast-audit"), 1, 100));
     s.wall = m->getSettingValue<bool>("analysis-wall");
     s.hitboxView = m->getSettingValue<bool>("analysis-hitbox-view");
     s.muteAudio = m->getSettingValue<bool>("analysis-mute");
@@ -84,6 +89,8 @@ FwSettings readFwSettings() {
     s.frameShape = m->getSettingValue<std::string>("silent-frame-shape");   // v0.4.9: auto | always | off
     if (s.frameShape != "always" && s.frameShape != "off") s.frameShape = "auto";
     o.baseline.requireRealPlayback = s.realPlaybackRequired;
+    // v0.5.13: with turbo frames at least kTurboSliceMs per frame, so that what the progress window costs is spread over more ticks (a saved lower value included)
+    if (s.turboFrames) s.minSliceMs = std::max(s.minSliceMs, kTurboSliceMs);
     return s;
 }
 
@@ -131,6 +138,7 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
     if (m_set.muteAudio) m_mute.begin();              // v0.5.9: before the lock, whose restarts would start the music
     m_lock = std::make_unique<GameLock>(pl);          // also closes the pause menu: a paused game does not run
     hideWorld();
+    if (m_set.turboFrames) m_vsync.begin();           // v0.5.13
     m_sim = std::make_unique<RealEngineSimulator>(pl);
     m_sim->setOldTicks(!gdfwr::ticksCountSteps(m_file.header.origin == gdfwr::Origin::Imported, m_file.header.modVersion));   // v0.5.1
     m_actions = gdfwr::makeActions(gdfwr::finalRunEvents(m_file.macro));
@@ -194,8 +202,13 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
     m_engine.reset();   // it may refer to the simulator that is replaced below
     gdfwr::fw::ISimulator* sim = m_sim.get();
     m_tier.reset();
+    m_fast.reset();
+    if (m_set.fastSim && m_fastDroppedWhy.empty() && !m_opt.baselineOnly) {
+        m_fast = std::make_unique<gdfwr::fw::FastPathSimulator>(*m_sim, m_set.fastAuditEvery);
+        sim = m_fast.get();
+    }
     if (m_practice.wanted && !m_practiceDropped) {
-        m_tier = std::make_unique<gdfwr::fw::CheckpointSimulator>(*m_sim, m_captureTicks);
+        m_tier = std::make_unique<gdfwr::fw::CheckpointSimulator>(*sim, m_captureTicks);
         sim = m_tier.get();
     }
     auto e = std::make_unique<gdfwr::fw::Engine>(*sim, m_inputs, m_opt, m_header);
@@ -208,12 +221,16 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
     // v0.5.9-alpha.3: a run that used checkpoints and then stopped because the game no longer replayed the macro may hold windows that were measured from a wrong start
     // (versions up to alpha.2 did not check the start of a run). Nothing of it is taken over: every window is measured again.
     const bool suspect = m_file.fw && m_file.fw->abortCode == "DESYNC_DURING_ANALYSIS" && m_file.fw->header.snapshotTier == "practice-checkpoint";
-    if (!m_opt.baselineOnly && m_file.fw && !suspect && (!m_file.fw->complete || measureSkipped)) {
-        m_resumedWindows = 0;
+    // v0.5.13: ... and nothing is taken over from an earlier fast-mode result once the fast mode was found to differ in this level
+    const bool fastBefore = m_file.fw && std::any_of(m_file.fw->notes.begin(), m_file.fw->notes.end(), [](auto const& n) { return n.rfind("Fast mode:", 0) == 0; });
+    const bool fastSuspect = !m_fastDroppedWhy.empty() && fastBefore;
+    m_resumedWindows = 0;
+    m_resumedFromFast = false;
+    if (!m_opt.baselineOnly && m_file.fw && !suspect && !fastSuspect && (!m_file.fw->complete || measureSkipped)) {
         for (auto const& r : m_file.fw->records)
             if ((r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast) && !(measureSkipped && r.freeSkipped()) &&
                 !(r.freeSkipped() && gdfwr::fw::framesClass(m_file.fw->headlineTime(r).frames) <= m_opt.search.freeAbove)) m_resumedWindows++;
-        if (m_resumedWindows > 0) e->resumeFrom(*m_file.fw);
+        if (m_resumedWindows > 0) { e->resumeFrom(*m_file.fw); m_resumedFromFast = fastBefore; }
     }
     return e;
 }
@@ -244,6 +261,13 @@ static bool leftThePathOfTheRealPlayback(std::string const& code) {
     return code == "BASELINE_ORIGINAL_MISMATCH" || code == "BASELINE_DIED" || code == "BASELINE_NO_END";
 }
 
+void FwAnalysisJob::restartWithoutFast() {
+    m_fastDroppedWhy = m_fast->whyOff();
+    log::warn("GDFWR: fast mode switched off, every window is measured again without it: {}", m_fastDroppedWhy);
+    m_engine = makeEngine();
+    if (m_cancelled) m_engine->cancel();   // a Cancel / Save point that was asked for still ends the analysis
+}
+
 bool FwAnalysisJob::retryWithoutPractice() {
     auto& S = State::get();
     if (!S.practiceForced || m_cancelled || !m_engine || !m_engine->baselineFailure()) return false;
@@ -254,6 +278,7 @@ bool FwAnalysisJob::retryWithoutPractice() {
     applySilentPractice(m_pl);
     m_engine.reset();                 // they refer to the simulator, which is made new: its start-up check ran in Practice Mode
     m_tier.reset();
+    m_fast.reset();
     m_sim = std::make_unique<RealEngineSimulator>(m_pl);
     m_framesTried = false;
     planFrames();
@@ -308,7 +333,14 @@ bool FwAnalysisJob::pump(double budgetMs) {
     const double until = nowMs() + std::max(m_set.minSliceMs, budgetMs);
     m_sim->setSliceDeadline(until);                   // a run that has used up this frame answers `pending` and goes on in the next one
     for (;;) {
-        if (!m_engine->step()) {
+        const bool more = m_engine->step();
+        if (m_fast && m_fast->diverged()) {   // v0.5.13: before anything is made of this engine's result
+            restartWithoutFast();
+            m_sim->setSliceDeadline(until);
+            if (nowMs() >= until) break;
+            continue;
+        }
+        if (!more) {
             if (retryWithoutPractice()) { m_sim->setSliceDeadline(until); if (nowMs() >= until) break; continue; }   // the new simulator has no time limit of its own yet
             if (retryUnsettled() || retryWithFrames()) { if (nowMs() >= until) break; continue; }   // v0.4.9
             endSlice();
@@ -339,6 +371,9 @@ void FwAnalysisJob::logProfile(bool last) {
     if (!last && total < m_nextProfileMs) return;
     m_nextProfileMs = total + 15000.0;
     for (auto const& line : p.lines()) log::info("GDFWR-PROFILE {}", line);
+    if (m_fast)
+        log::info("GDFWR-PROFILE fast mode: {}; {} run(s) fast only, {} made both ways{}{}", m_fast->active() ? "on" : m_fast->whyOff().empty() ? "not proven yet" : "off",
+                  m_fast->fastRuns(), m_fast->audits(), m_fast->whyOff().empty() ? "" : ": ", m_fast->whyOff());
 }
 
 // v0.5.0. The settling rule of the real-playback check (core/Original.hpp) wants to see the two runs equal again for a while after a difference. A Verify that
@@ -439,6 +474,7 @@ std::string FwAnalysisJob::statusText() const {
     // in flight the third line says which one and where it is; it takes the place of the checkpoint line, so the window does not grow.
     if (auto const live = m_sim->liveRun(); live.tick >= 0 && !m_engine->finished()) {
         const char* what = m_tier ? m_tier->activity() : "";
+        if (!*what && m_fast) what = m_fast->activity();
         if (!*what) what = m_engine->runNote();
         t += std::string("\n") + (*what ? what : live.fromCheckpoint ? "run from a checkpoint" : "run from 0%") + ": tick " + std::to_string(live.tick);
         if (live.last > 0) t += " of " + std::to_string(std::max(live.last, live.tick));
@@ -614,6 +650,16 @@ void FwAnalysisJob::buildFile() {
     const std::string restarts = m_sim->dirtyStarts() > 0 ? std::to_string(m_sim->dirtyStarts()) + " run(s) did not start like the baseline after a restart of the level. Each was restarted again; "
                                                           "a run that still did not was thrown away." : std::string();
     if (!restarts.empty()) store.notes.push_back(restarts);
+    // v0.5.13: a result says whether it rests on fast runs (the note's first words are what a later analysis looks for)
+    if (!m_fastDroppedWhy.empty())
+        store.notes.push_back("Fast mode was switched off (" + m_fastDroppedWhy + "). Every window of this result was measured again without it.");
+    else if (m_fast && m_fast->fastRuns() > 0)
+        store.notes.push_back("Fast mode: " + std::to_string(m_fast->fastRuns()) + " run(s) without a full check, " + std::to_string(m_fast->audits()) +
+                              " run(s) made both ways and equal. A difference that only shows in unchecked runs would not have been seen.");
+    else if (m_resumedFromFast)   // the marker stays with windows that are taken over
+        store.notes.push_back("Fast mode: some windows were taken over from an earlier run in fast mode.");
+    else if (m_fast && !m_fast->whyOff().empty())
+        store.notes.push_back("Fast mode was not used (" + m_fast->whyOff() + ").");
     // v0.5.12: does the early stop work in this level? If nearly every run goes to its horizon, and mostly because of rotation or hit box, this line shows it.
     log::info("GDFWR-PROFILE early-out: {} run(s) stopped back on the verified path, {} followed to their horizon ({} of those held back by rotation / hit box only)",
               m_sim->earlyStops(), m_sim->cappedRuns(), m_sim->poseBlockedRuns());

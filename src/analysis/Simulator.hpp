@@ -80,6 +80,8 @@ struct TrialRequest {
     int physFrom = -1, physTo = -1;
     bool wantTrace = false;                            // report the hash and the sample of every tick (and the physics hash of every tick)
     std::string tag;                                   // for logs only
+    // v0.5.13: leave out work of the game that only draws or plays, in the restart and in the steps (FastPath.hpp, which checks that it changes nothing)
+    bool fast = false;
 };
 
 struct TrialReport {
@@ -102,6 +104,7 @@ struct TrialReport {
     int ticksSimulated = 0;                            // cost accounting
     std::vector<int> capturedTicks;                    // TrialRequest::captureTicks: the snapshots that were made
     uint64_t endState = 0;                             // TrialRequest::wantEndState
+    bool fastFallback = false;                         // TrialRequest::fast: a restart did not come out clean, the run was made again the full way
 };
 
 class ISimulator {

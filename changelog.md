@@ -1,3 +1,10 @@
+# 0.5.13-alpha.1 - frame waiting, optional fast mode
+**Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs). No speed-up was measured.
+- **PlayLayer hidden as a whole** in No-Render mode, so its visit() returns at once. The screen cover moved to the scene. The level's layers were already hidden, so expect little from this alone.
+- **Less frame waiting** (`analysis-turbo-frames`, on): V-Sync off during Analyze / Verify (Windows, restored afterwards) and at least 100 ms of analysis per frame.
+- **Fast mode** (`fw-fast-sim`, OFF): silent runs skip `PlayLayer::updateVisibility` and the song restart; a checkpoint load calls `resetLevel()` once instead of twice. A checkpoint is NOT restored without `resetLevel()`.
+- **Checked, not proven.** The baseline stays full. The unchanged macro in fast mode must equal it, the first 4 moved runs, canaries and checkpoint checks are made both ways, then every N-th run (`fw-fast-audit`, 10). A difference discards the fast results and everything is measured again without fast mode. A difference that only shows in unchecked runs is not seen.
+
 # 0.5.12-alpha.1 - performance hotfix: effects and old caches
 **Not run in Geometry Dash** (Geode-free suites, glue syntax check against stubs; hook names and addresses looked up in the 2.2091 bindings). No speed-up was measured.
 - **Effects left out during the silent replay.** Player spawn effect and its circle waves (spawn, portal, scale, dual), the level's circle wave, the gravity effect, the dual-exit effect, the shine of portals and other objects, lightning flashes. Only the effect calls return early: the functions that change mode, speed, gravity or dual mode are not touched. The restart that hands the level back shows its effects again.

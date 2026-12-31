@@ -256,6 +256,7 @@ struct State {
     SilentCfg cfgBase;
     bool warmupBad = false;                // v0.4.4: a warm-up call of the last restartForSim took a physics step (the set-up is not what it says)
     bool practiceWas = false;
+    bool fastSim = false;                  // v0.5.13: set by RealEngineSimulator::runTrial for the length of one call (TrialRequest::fast)
     bool practiceForced = false;           // Use Practice Mode: the silent replay is in Practice Mode (checkpoints need it), whatever SilentCfg::practiceOff says
     long actionTicks = 0;                  // ticks after which the action manager was advanced (diagnostics / tests)
     double actionTime = 0;                 // v0.4.12: seconds the silent replay has added to the action manager since the last restart
@@ -298,6 +299,8 @@ inline bool isSilentReplay() {
     auto& S = State::get();
     return S.sim.active && !S.sim.restoring;
 }
+// v0.5.13: the run that is being made right now may leave out drawing and music work of the game (game/FastSim.cpp, analysis/FastPath.hpp).
+inline bool isFastSim() { return isSilentReplay() && State::get().fastSim; }
 
 // v0.4.5: wraps the mod's OWN call of handleButton (the macro's inputs): the handleButton hook lets it through and drops every other change during a playback / analysis.
 struct OwnButton {

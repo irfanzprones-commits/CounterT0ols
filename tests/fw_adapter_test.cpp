@@ -99,6 +99,7 @@ struct FakeGame : PlayLayer {
     int labelShows = 0;                  // v0.4.6: the number the level's "Attempt N" text shows (the game writes it on every restart)
     void resetLevelFromStart() override {
         resets++;
+        if (G::State::get().fastSim) fastRestarts++;
 #ifndef GDFWR_STUB_NO_ATTEMPT_MEMBERS
         m_attempts++; level.m_attempts = level.m_attempts.value() + 1; labelShows = m_attempts;   // v0.4.6: the game counts an attempt for EVERY restart
 #endif
@@ -160,8 +161,11 @@ struct FakeGame : PlayLayer {
         if (down) { lastPress = tick; p1.m_yVelocity = 10; }
     }
     void die() { killer.m_objectID = 8; killer.setPosition({x + 5.f, 105.f}); G::simDestroyPlayer(this, &p1, &killer); }
+    // v0.5.13: a fast mode that stops being harmless after this many fast restarts (-1 = never): from then on a fast run is half a unit off from tick 400
+    long fastSkewAfter = -1, fastRestarts = 0;
     void step() {
         if (!m_started) return;
+        if (fastSkewAfter >= 0 && G::State::get().fastSim && fastRestarts > fastSkewAfter && tick == 400) x += 0.5f;
         const bool seeActive = m_resetActiveObjects;
         if (blind || liftUnlessRebuiltFrom >= 0) m_resetActiveObjects = false;   // the game uses the flag once, as the real one does when it has rebuilt its list (v0.4.10: also for the lift quirk, or a set-up that
                                                                                  // set it would leave it standing for the runs after it)
@@ -2370,6 +2374,100 @@ static void testPracticeModeStartsFromCheckpointsWhenTheGameKeepsPlayerState() {
     geode::Mod::stubBools()["probe-enabled"] = true;
 }
 
+// v0.5.13: fast mode. A checkpoint load restarts the level once instead of twice and gives the same run.
+static void testAFastRunFromASnapshotRestartsOnceAndIsTheSameRun() {
+    Rig r;
+    r.game.m_isPracticeMode = true;
+    r.game.obstacles = {{700, 601, 700}};
+    r.sim.environment();
+    auto in = macro({{300, 1}, {310, 0}, {650, 1}, {660, 0}});
+    auto a = full();
+    a.captureTicks = {500};
+    const auto base = run(r.sim, in, a, 1);
+    CHECK(base.end == F::Termination::LevelEnd);
+    auto b = full();
+    b.startTick = 500;
+    b.wantEndState = true;
+    long before = r.game.resets;
+    const auto slow = run(r.sim, in, b, 2);
+    CHECK_EQ(r.game.resets - before, 2L);
+    b.fast = true;
+    before = r.game.resets;
+    const auto quick = run(r.sim, in, b, 3);
+    CHECK_EQ(r.game.resets - before, 1L);
+    CHECK(quick.hashes == slow.hashes && quick.endState == slow.endState && quick.endTick == slow.endTick && !quick.fastFallback);
+    CHECK(!G::State::get().fastSim);                                              // it does not outlive the call
+}
+
+// v0.5.13: a whole analysis with fast mode on gives the windows of one with it off, with and without checkpoints, and says what it did.
+static void testTheJobInFastModeGivesTheSameWindows() {
+    auto& S = G::State::get();
+    geode::Mod::stubBools()["probe-enabled"] = false;
+    auto file = jobFile(1100);
+    for (auto a : std::vector<std::array<int, 2>>{{600, 1}, {610, 0}, {800, 1}, {810, 0}}) {
+        Event e; e.seq = uint32_t(file.macro.events.size()); e.tick = e.editedTick = a[0]; e.player = 0;
+        e.type = a[1] ? EventType::Press : EventType::Release; e.source = "keyboard";
+        file.macro.events.push_back(e);
+    }
+    file.macro.macroHash = computeMacroHash(file.macro);
+    struct Result { std::vector<F::WindowRecord> records; std::vector<std::string> notes; long resets = 0; bool complete = false; };
+    auto analyze = [&](bool fast, bool practice, long skewAfter = -1) {
+        geode::Mod::stubBools()["use-practice-mode"] = practice;
+        FakeGame game;
+        game.fastSkewAfter = skewAfter;
+        game.obstacles = {{700, 597, 603}, {900, 797, 803}};
+        S.sim.begin(); S.stepMode = G::StepMode::Direct; S.cfg = {}; S.cfgBase = {};
+        G::FwSettings st = G::readFwSettings();
+        st.minSliceMs = 1000.0;
+        st.tracePlayback = false;
+        st.engine.baseline.requireRealPlayback = false;
+        st.engine.canaryEvery = 3;
+        st.fastSim = fast;
+        st.fastAuditEvery = 4;
+        Result out;
+        auto* app = cocos2d::CCApplication::sharedApplication();
+        app->m_vsync = true;
+        {
+            G::FwAnalysisJob job(&game, file, st);
+            CHECK(!app->m_vsync);                       // off while the analysis runs
+            pumpJob(job);
+            CHECK(job.finished());
+            job.releaseGame(true);
+            CHECK(app->m_vsync);                        // and back
+            const auto saved = job.takeFile();
+            if (saved.fw) { out.records = saved.fw->records; out.notes = saved.fw->notes; out.complete = saved.fw->complete; }
+        }
+        CHECK(!S.fastSim);
+        out.resets = game.resets;
+        S.sim.end();
+        return out;
+    };
+    auto says = [](std::vector<std::string> const& lines, char const* what) {
+        for (auto const& l : lines) if (l.find(what) != std::string::npos) return true;
+        return false;
+    };
+    for (bool practice : {false, true}) {
+        const Result off = analyze(false, practice), on = analyze(true, practice);
+        CHECK(off.complete && on.complete);
+        CHECK(!off.records.empty() && off.records.size() == on.records.size());
+        for (size_t i = 0; i < std::min(off.records.size(), on.records.size()); i++)
+            CHECK(off.records[i].status == on.records[i].status && off.records[i].effective == on.records[i].effective && off.records[i].raw == on.records[i].raw);
+        CHECK(says(on.notes, "Fast mode: "));
+        CHECK(!says(on.notes, "switched off"));
+        CHECK(!says(off.notes, "Fast mode"));
+        std::printf("  [fast, practice %d] level resets: %ld off, %ld on\n", int(practice), off.resets, on.resets);
+    }
+    // a difference that shows only after fast results were accepted: they are thrown away and every window is measured again in full
+    const Result off = analyze(false, false), broken = analyze(true, false, 10);
+    CHECK(broken.complete);
+    CHECK(says(broken.notes, "Fast mode was switched off"));
+    CHECK(off.records.size() == broken.records.size());
+    for (size_t i = 0; i < std::min(off.records.size(), broken.records.size()); i++)
+        CHECK(off.records[i].status == broken.records[i].status && off.records[i].effective == broken.records[i].effective && off.records[i].raw == broken.records[i].raw);
+    geode::Mod::stubBools()["use-practice-mode"] = false;
+    geode::Mod::stubBools()["probe-enabled"] = true;
+}
+
 // 0.5.10-alpha.3: each member that differs is named with both values, for both players in dual mode.
 static void testPlayerStateIsNamedMemberByMemberAndWrittenBack() {
     FakeGame g;
@@ -2796,6 +2894,8 @@ int main() {
     testAnalyzeRefusesAnOldMacroOnlyUnderATimeWarp();
     testAPracticeCheckpointKeepsItsTickUnderATimeWarp();
     testARunFromASnapshotIsTheSameAsTheRunFromTheStart();
+    testAFastRunFromASnapshotRestartsOnceAndIsTheSameRun();
+    testTheJobInFastModeGivesTheSameWindows();
     testTheJobStartsFromThePersonsCheckpointAndPutsItBack();
     testPracticeModeStartsFromCheckpointsWhenTheGameKeepsPlayerState();
     testPlayerStateIsNamedMemberByMemberAndWrittenBack();

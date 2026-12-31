@@ -329,6 +329,11 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
     namespace prof = gdfwr::prof;
     prof::Scope timedRun(prof::Slot::Run);
     auto& S = State::get();
+    // v0.5.13: the fast mode lasts for this call only, so nothing between two slices and no other run sees it
+    struct FastScope {
+        explicit FastScope(bool on) { State::get().fastSim = on; }
+        ~FastScope() { State::get().fastSim = false; }
+    } fastScope(rq.fast && !(m_a.on && m_a.id == rq.id && m_a.rep.fastFallback));
     if (!m_a.on || m_a.id != rq.id) {                  // a new request (an abandoned run is simply forgotten)
         if (!rq.inputs || !startRun(rq)) {
             gdfwr::fw::TrialReport bad;
@@ -408,9 +413,12 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             if (restarts == 0) m_dirtyStarts++;
             if (restarts++ < kStartRetries) {
                 log::warn("GDFWR: the run did not start like the baseline (tick {}, x {:.4f}); restarting it, try {} of {}", at, x, restarts, kStartRetries);
+                const bool wasFast = rq.fast;
+                S.fastSim = false;   // v0.5.13: every retry is a full restart
                 if (restarts == kStartRetries) { restartForSim(m_pl); stepTick(m_pl); }
                 const int last = A.last;
                 if (startRun(rq)) {
+                    A.rep.fastFallback = wasFast;
                     A.start = rq.startTick;
                     A.last = last;
                     if (rq.startTick == 0 && rq.prefixRoute && rq.prefixSafeUntilTick > 0) A.prefix = rq.prefixSafeUntilTick;

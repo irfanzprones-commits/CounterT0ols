@@ -851,7 +851,17 @@ void restartForSim(PlayLayer* pl, bool fullReset) {
 bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero, TickState const* there) {
     if (!pl || !cp || !pl->m_isPracticeMode || !pl->m_checkpointArray) return false;
     auto& S = State::get();
-    restartForSim(pl);   // whatever the last trial left behind goes first, exactly as before any other run
+    // Full mode: whatever the last trial left behind goes first, exactly as before any other run.
+    // v0.5.13, fast mode: the reset below IS a full reset (what the game does on a death in Practice Mode), so it is the only one; only the mod's own per-run
+    // values are cleared here. The adapter's start check and FastPathSimulator compare such runs with runs after the double reset.
+    if (S.fastSim) {
+        pl->m_gameState.m_timeWarp = 1.f;
+        S.stepClock.clear();
+        S.actionTime = 0;
+        S.framePos = 0;
+        S.frameGroupIdx = 0;
+        s_portalScanned = false;
+    } else restartForSim(pl);
     if (zero) writeTickState(pl, *zero);
     gdfwr::prof::Scope timed(gdfwr::prof::Slot::CheckpointLoad);   // after restartForSim, which is counted as a restart
     const AttemptCounters before = readAttempts(pl);

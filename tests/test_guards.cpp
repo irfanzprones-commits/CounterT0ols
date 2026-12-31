@@ -18,6 +18,7 @@
 #define class struct
 #include "game/Hooks.cpp"
 #include "game/SafeHooks.cpp"
+#include "game/FastSim.cpp"
 #undef class
 
 static int checks = 0, failed = 0;
@@ -149,12 +150,50 @@ static void testScreen() {
     off.noRender = false;
     screen.begin(&pl, off);
     CHECK(objects.isVisible() && background.isVisible() && !scheduler->isTargetPaused(&particles));
+    screen.end();
+
+    // v0.5.13: with a parent, the PlayLayer itself is hidden (its visit() returns at once) and shown again afterwards
+    CCNode scene;
+    pl.m_stubParent = &scene;
+    screen.begin(&pl, all);
+    CHECK(!pl.isVisible() && scheduler->isTargetPaused(&particles));
+    pl.setVisible(true);
+    screen.refresh();
+    CHECK(!pl.isVisible());
+    screen.end();
+    CHECK(pl.isVisible() && objects.isVisible() && !scheduler->isTargetPaused(&particles));
+    screen.begin(&pl, off);                                  // No-Render off: the level is drawn
+    CHECK(pl.isVisible());
+    screen.end();
+}
+
+// v0.5.13: the fast mode's hooks act only in our own silent run that asks for it.
+static void testFastSim() {
+    auto& S = G::State::get();
+    GdfwrFastSim pl;
+    int calls = pl.updateVisibilityCalls;
+    pl.updateVisibility(0.f);
+    CHECK(pl.updateVisibilityCalls == calls + 1);            // normal play
+    S.sim.begin();
+    pl.updateVisibility(0.f);
+    CHECK(pl.updateVisibilityCalls == calls + 2);            // a silent run in full mode
+    S.fastSim = true;
+    pl.updateVisibility(0.f);
+    CHECK(pl.updateVisibilityCalls == calls + 2);
+    S.sim.restoring = true;                                  // the restart that hands the level back
+    pl.updateVisibility(0.f);
+    CHECK(pl.updateVisibilityCalls == calls + 3);
+    S.sim.end();
+    pl.updateVisibility(0.f);
+    CHECK(pl.updateVisibilityCalls == calls + 4);
+    S.fastSim = false;
 }
 
 int main() {
     testSafeMode();
     testAudio();
     testScreen();
+    testFastSim();
     std::printf("%d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

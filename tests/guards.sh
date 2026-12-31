@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/gdfwr_guard_tests"
-SRC=$(ls src/game/*.cpp src/ui/*.cpp src/core/*.cpp src/analysis/*.cpp | grep -v -e 'src/game/Hooks.cpp' -e 'src/game/SafeHooks.cpp')
+SRC=$(ls src/game/*.cpp src/ui/*.cpp src/core/*.cpp src/analysis/*.cpp | grep -v -e 'src/game/Hooks.cpp' -e 'src/game/SafeHooks.cpp' -e 'src/game/FastSim.cpp')
 ${CXX:-g++} -std=c++23 -O0 -Wall -Wextra -Wno-unused-parameter -Wno-overloaded-virtual -Itests/syntax-stubs -Isrc -Itests -DGDFWR_VERSION='"test"' \
     tests/test_guards.cpp $SRC -o "$OUT"
 "$OUT"

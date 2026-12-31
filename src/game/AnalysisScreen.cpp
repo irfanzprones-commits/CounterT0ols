@@ -21,6 +21,7 @@ void AnalysisScreen::begin(PlayLayer* pl, ScreenOptions const& options) {
     if (!pl) return;
     m_pl = pl;
     m_opt = options;
+    m_host = m_opt.noRender ? m_pl->getParent() : nullptr;
     if (m_opt.wall) buildWall();
     if (m_opt.hitboxes && !isSilentReplay()) {   // v0.5.12-alpha.1: no hitbox drawing while the silent replay runs
         buildIndex();
@@ -42,7 +43,8 @@ void AnalysisScreen::buildWall() {
         wall->addChild(line);
     }
     m_wall = wall;
-    m_pl->addChild(wall, kWallZ);
+    if (m_host) m_host->addChild(wall, m_pl->getZOrder() + 1);   // the progress window is added to the scene later and higher
+    else m_pl->addChild(wall, kWallZ);
 }
 
 void AnalysisScreen::hide(CCNode* n) {
@@ -77,7 +79,8 @@ void AnalysisScreen::pauseParticles() {
 void AnalysisScreen::refresh() {
     if (!m_pl) return;
     if (m_opt.noRender) {
-        hideLevel();
+        if (m_host) hide(m_pl);
+        else hideLevel();
         pauseParticles();
     }
     if (m_boxes) drawBoxes();
@@ -144,6 +147,7 @@ void AnalysisScreen::end() {
     m_view = nullptr;
     m_boxes = nullptr;
     m_index.clear();
+    m_host = nullptr;
     m_pl = nullptr;
 }
 

@@ -55,7 +55,9 @@ public:
     void setPositionX(float v) { m_px = v; }
     void setPositionY(float v) { m_py = v; }
     CCPoint getPosition() { return {m_px, m_py}; }
-    CCNode* getParent() { return nullptr; }
+    CCNode* m_stubParent = nullptr;   // v0.5.13: a test that wants a parent sets it (addChild does not)
+    CCNode* getParent() { return m_stubParent; }
+    int getZOrder() const { return 0; }
     bool m_actionsPaused = false;   // v0.4.13: CCActionManager::pauseTarget / resumeTarget
     double m_actionElapsed = 0;     // v0.4.13: how far the manager has moved this node's actions (only for nodes a test registers)
 #ifndef GDFWR_STUB_NO_HIDDEN_MEMBERS
@@ -139,6 +141,13 @@ struct _hashElement { _ccArray* actions = nullptr; CCObject* target = nullptr; u
 #endif   // v0.4.4: tests put objects into it (CCArrayExt below returns them)
 class CCScheduler { public: std::unordered_set<CCObject*> paused; bool isTargetPaused(CCObject* t) { return paused.count(t) != 0; } void pauseTarget(CCObject* t) { paused.insert(t); } void resumeTarget(CCObject* t) { paused.erase(t); } };
 class CCScene : public CCNode {};
+class CCApplication {   // v0.5.13: the V-Sync switch of the Windows game (optional binding)
+public:
+    static CCApplication* sharedApplication() { static CCApplication a; return &a; }
+    bool m_vsync = true; int m_toggles = 0;
+    bool getVerticalSyncEnabled() { return m_vsync; }
+    void toggleVerticalSync(bool on) { m_vsync = on; m_toggles++; }
+};
 class CCActionManager {
 public:
     virtual ~CCActionManager() = default;
@@ -194,7 +203,7 @@ public:
         return m;
     }
     static std::map<std::string, bool>& stubBools() {   // v0.3.0: the defaults of mod.json (a setting that is not listed is false)
-        static std::map<std::string, bool> m{{"count-untrusted-recording", true}, {"fast-converge", true}, {"trace-playback", true}, {"silent-step-fix", true}, {"ask-before-reanalyze", true}, {"probe-enabled", true}, {"silent-use-adopted", true}, {"silent-anticheat-verify", true}, {"fw-accept-transient", true}};
+        static std::map<std::string, bool> m{{"count-untrusted-recording", true}, {"fast-converge", true}, {"trace-playback", true}, {"silent-step-fix", true}, {"ask-before-reanalyze", true}, {"probe-enabled", true}, {"silent-use-adopted", true}, {"silent-anticheat-verify", true}, {"fw-accept-transient", true}, {"analysis-turbo-frames", true}};
         return m;
     }
     static std::map<std::string, std::string>& stubStrings() {   // v0.3.3: string settings (a setting that is not listed is "")
@@ -484,6 +493,8 @@ public:
     virtual void resume() {}
     virtual void onQuit() {}
     virtual void checkForEnd() {}
+    virtual void startMusic() {}               // v0.5.13 (FastSim.cpp)
+    virtual void playPracticeMusic() {}
     void spawnCircle() {}
     bool m_isPaused = false;                   // 2.2091 PlayLayer
 #ifndef GDFWR_STUB_NO_ATTEMPT_MEMBERS

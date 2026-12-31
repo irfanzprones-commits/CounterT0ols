@@ -6,7 +6,7 @@
 		"android": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v0.5.12-alpha.1",
+	"version": "v0.5.13-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -365,6 +365,26 @@
 			"default": 60,
 			"min": 4,
 			"max": 200
+		},
+		"fw-fast-sim": {
+			"type": "bool",
+			"name": "Fast mode (experimental)",
+			"description": "OFF (default). ON: the silent runs skip the game's visibility update and the restart of the song, and a run from a checkpoint restarts the level once instead of twice. The baseline stays a full run, the unchanged macro in fast mode must equal it tick for tick, and runs are then spot-checked against full runs. A difference throws the fast results away and measures again without it. A difference that only shows in unchecked runs is not seen. Untested in the game: if it crashes, turn it off.",
+			"default": false
+		},
+		"fw-fast-audit": {
+			"type": "int",
+			"name": "Fast mode: check every N-th run",
+			"description": "Every N-th fast run is also made with a full restart and compared. 1 = every run (checks a level, gives no speed-up). Lower = safer, higher = faster.",
+			"default": 10,
+			"min": 1,
+			"max": 100
+		},
+		"analysis-turbo-frames": {
+			"type": "bool",
+			"name": "Less frame waiting during analysis",
+			"description": "ON (default): while Analyze or Verify runs, V-Sync is off (Windows; put back afterwards) and each frame gives the analysis at least 100 ms, so the progress bar updates about 10 times a second.",
+			"default": true
 		},
 		"fw-profile": {
 			"type": "bool",

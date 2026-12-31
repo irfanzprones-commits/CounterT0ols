@@ -10,6 +10,8 @@
 #include "FwAdapter.hpp"
 #include "Jobs.hpp"
 #include "Probe.hpp"
+#include "VSync.hpp"
+#include "analysis/FastPath.hpp"
 #include "analysis/Engine.hpp"
 #include "analysis/PracticeStart.hpp"
 #include "core/FwView.hpp"
@@ -31,6 +33,9 @@ struct FwSettings {
     cocos2d::ccColor3B wallColour{7, 22, 27};   // v0.5.9, setting "analysis-wall-colour"
     std::string frameShape = "auto";    // v0.4.9, setting "silent-frame-shape": auto = when the silent replay does not equal the real playback, try it again in the display frames of the real playback;
                                         // always = start with the display frames; off = never (0.4.8)
+    bool turboFrames = true;            // v0.5.13, setting "analysis-turbo-frames": V-Sync off while the analysis runs, at least kTurboSliceMs per frame
+    bool fastSim = false;               // v0.5.13, setting "fw-fast-sim": leave out drawing / music work in the silent runs, checked (analysis/FastPath.hpp)
+    int fastAuditEvery = 10;            // v0.5.13, setting "fw-fast-audit": every N-th fast run is also made in full and compared
     bool acceptTransient = true;        // v0.4.5, setting "fw-accept-transient": short settling differences between the silent replay and the real playback do not refuse the measurement
 };
 FwSettings readFwSettings();
@@ -96,7 +101,7 @@ public:
 
     gdfwr::GdfwrFile takeFile() { return std::move(m_file); }   // valid when !nothingMeasured()
     gdfwr::GdfwrFile const& fileRef() const { return m_file; }
-    void releaseGame(bool resetLevel) { showWorld(); if (m_lock) m_lock->release(resetLevel); m_shelf.putBack(); m_mute.end(); }   // v0.5.9: sound comes back last
+    void releaseGame(bool resetLevel) { showWorld(); if (m_lock) m_lock->release(resetLevel); m_shelf.putBack(); m_vsync.end(); m_mute.end(); }   // v0.5.9: sound comes back last
     // v0.4.17: one line for the start of the analysis ("" = Use Practice Mode is off)
     std::string practiceNotice() const;
 
@@ -112,6 +117,7 @@ private:
     void planFrames();                                 // v0.4.9: the frame shape of the last real playback, for the silent replay
     bool retryUnsettled();                             // v0.5.0 (Verify): follow the run a little further when a settling could not be seen to heal
     void finishVerify();
+    void restartWithoutFast();                         // v0.5.13: a fast run was not equal to a full one after fast results were used: all of it is measured again
     bool retryWithoutPractice();                       // Use Practice Mode: true = the baseline failed in Practice Mode and a new engine tries without it
     bool retryWithFrames();                            // v0.4.9: true = the baseline did not equal the real playback and a new engine now tries it in display frames
     void hideWorld();      // v0.4.7 / v0.5.9: what is on screen while the analysis runs (game/AnalysisScreen.hpp)
@@ -123,9 +129,13 @@ private:
     PracticeStart m_practice;                         // v0.4.17
     AudioMute m_mute;                                 // v0.5.9: before the lock: the sound comes back after it is released
     CheckpointShelf m_shelf;                          // v0.4.17: before the lock: destroyed after it
+    VSyncOff m_vsync;                                 // v0.5.13: destroyed after the lock
     std::unique_ptr<GameLock> m_lock;                 // before everything that uses the game: destroyed after it
     std::unique_ptr<RealEngineSimulator> m_sim;
     std::vector<int> m_captureTicks;                  // v0.4.17
+    std::unique_ptr<gdfwr::fw::FastPathSimulator> m_fast;   // v0.5.13: between m_tier and m_sim; null unless fast mode is on
+    bool m_resumedFromFast = false;                   // v0.5.13: windows of an earlier fast-mode result were taken over
+    std::string m_fastDroppedWhy;                     // v0.5.13: not empty = fast mode was thrown out and this analysis runs without it
     std::unique_ptr<gdfwr::fw::CheckpointSimulator> m_tier;   // v0.4.17: null unless Use Practice Mode is on
     bool m_practiceDropped = false;                   // the baseline failed in Practice Mode: this analysis runs without checkpoints
     std::vector<gdfwr::Action> m_actions;

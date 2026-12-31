@@ -9,6 +9,7 @@
 namespace gdfwr::fw {
 namespace {
 constexpr uint64_t kOwnId = uint64_t(1) << 63;   // ids of the runs this class makes itself never meet the engine's
+}  // namespace
 
 // Everything the baseline gate compares, plus the facts about player 1 that a checkpoint could get wrong without changing the state hash at once.
 std::string runDifference(const TrialReport& a, const TrialReport& b) {
@@ -37,7 +38,6 @@ bool sameOutcome(const TrialReport& a, const TrialReport& b) {
            a.finalHash == b.finalHash && a.endState == b.endState && compareRoutes(a.route, b.route, RouteCheck::Complete).equal && a.hashes == b.hashes &&
            a.physFrom == b.physFrom && a.physHashes == b.physHashes;
 }
-}  // namespace
 
 size_t firstInputAtOrAfter(const std::vector<InputEvent>& inputs, int tick) {
     size_t i = 0;

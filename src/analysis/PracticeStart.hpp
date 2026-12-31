@@ -43,6 +43,10 @@ int firstDifferentTick(const std::vector<InputEvent>& a, const std::vector<Input
 // can be moved earlier) at which no button is held and none was released in the tick before: the game's checkpoint does not restore a held button.
 // Ticks closer together than kPracticeMinSpacing (or 1/kPracticeMaxSnapshots of the macro, if that is more) share one snapshot.
 std::vector<int> practiceSnapshotTicks(const std::vector<InputEvent>& inputs, size_t firstInput, int margin);
+// Everything the baseline gate compares between two traced runs, plus rotation, hit box and vehicle of player 1. Empty = equal. (Also used by FastPath.hpp.)
+std::string runDifference(const TrialReport& a, const TrialReport& b);
+// Everything a judged (not necessarily traced) run reports: end, ticks, state hashes, route, physics hashes.
+bool sameOutcome(const TrialReport& a, const TrialReport& b);
 
 class CheckpointSimulator final : public ISimulator {
 public:
