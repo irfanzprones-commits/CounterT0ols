@@ -769,6 +769,28 @@ static void testEarlyOutNeedsThePoseAndAFullLevelRunStopsAtTheSafetyLimit() {
     auto v = run(r.sim, moved, rq, 4);
     CHECK(v.end == F::Termination::Invalid && v.invalidWhy.find("did not end") != std::string::npos);
 }
+// 0.5.13-alpha.2: in the wave the angle is not compared, so the same hashes with another rotation still rejoin.
+static void testEarlyOutIgnoresTheRotationInTheWave() {
+    Rig r;
+    r.game.obstacles = {{230, 161, 170}};
+    r.game.p1.m_isDart = true;
+    r.sim.environment();
+    auto base = macro({{165, 1}, {180, 0}});
+    auto b = run(r.sim, base, full(), 1);
+    CHECK(b.end == F::Termination::LevelEnd && b.samples.size() > 200);
+    CHECK_EQ(b.samples[200].mode1 & 7, 4);
+    auto moved = macro({{164, 1}, {180, 0}});
+    auto turned = b.samples;
+    for (auto& s : turned) s.rot1 += 22.4f;
+    F::TrialRequest rq;
+    rq.baselineHashes = &b.hashes;
+    rq.baselineSamples = &turned;
+    rq.rejoinAfterTick = 166;
+    rq.rejoinTicks = 10;
+    auto t = run(r.sim, moved, rq, 2);
+    CHECK(t.end == F::Termination::Rejoined && t.rejoinStart == 185);
+    CHECK_EQ(r.sim.poseBlockedRuns(), 0);
+}
 // The price of early-out, made concrete with the level of the test above: the state hash does not cover everything, and the confirming runs no longer go to the end.
 static F::WindowRecord earlyOutWindow(int rejoinTicks, F::HorizonPolicy policy) {
     Rig r;
@@ -2906,7 +2928,7 @@ int main() {
     testDeath();
     testHorizonAndLimits();
     testRejoin();
-    testEarlyOutNeedsThePoseAndAFullLevelRunStopsAtTheSafetyLimit();
+    testEarlyOutNeedsThePoseAndAFullLevelRunStopsAtTheSafetyLimit(); testEarlyOutIgnoresTheRotationInTheWave();
     testEarlyOutTrustsTheStateHash();
     testTheLookaheadSettingReachesTheSearch();
     testPhysicsHashIsNotTheHeldFlag();

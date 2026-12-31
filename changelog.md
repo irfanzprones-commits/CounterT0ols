@@ -1,3 +1,10 @@
+# 0.5.13-alpha.2 - wave: the sprite's tilt is no longer compared
+**Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs).
+- **The report.** Use Practice Mode and Fast mode were both refused: player 1's rotation at tick 1 was -11.1592 in the baseline and 11.2474 in the other run.
+- **Fixed.** While both runs are in the wave, the rotation is left out of the checkpoint check, the fast mode checks and the early stop. Cube, ship, UFO, ball, robot, spider and swing compare it as before. Hit box size, vehicle, position, speed and the state hash are compared as before.
+- **Assumption.** The wave's angle decides nothing in the game. This is not proven: if it turns the box that rotated objects are tested against, a difference shows only once positions, the hash or the route differ.
+- **Also affects** the progress log's count of runs held back by rotation / hit box. The trace report still shows every rotation difference.
+
 # 0.5.13-alpha.1 - frame waiting, optional fast mode
 **Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs). No speed-up was measured.
 - **PlayLayer hidden as a whole** in No-Render mode, so its visit() returns at once. The screen cover moved to the scene. The level's layers were already hidden, so expect little from this alone.

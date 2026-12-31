@@ -2,6 +2,7 @@
 #include <random>
 
 #include "analysis/Engine.hpp"
+#include "analysis/PracticeStart.hpp"
 #include "analysis/ResultIO.hpp"
 #include "analysis_helpers.hpp"
 #include "check.hpp"
@@ -119,6 +120,40 @@ TEST(early_out_waits_for_rotation_and_hit_box_too) {
     auto b = buildBaseline(g, in); CHECK(b.ok);
     g.pose = [](gdfwr::Sample& s, int, const toy::State&) { s.rot1 = 360.2f; };   // a full turn, within half a degree
     CHECK(at(search(g, b, in, after(0)).w, -5)->proof == PassProof::Rejoined);
+}
+
+// The wave's angle is the tilt of its sprite, so it is not compared; in every other mode it still is.
+TEST(rotation_is_ignored_in_the_wave_only) {
+    gdfwr::Sample a, b;
+    a.rot1 = -11.1592f; b.rot1 = 11.2474f; a.rw1 = b.rw1 = 10; a.rh1 = b.rh1 = 10;   // the numbers of the report
+    for (int flags : {0, 8, 16, 24}) {                        // upright, upside down, sideways, both
+        for (int vehicle = 0; vehicle < 8; vehicle++) {
+            a.mode1 = b.mode1 = vehicle + flags;
+            CHECK_EQ(samePose(a, b), vehicle == 4);
+            CHECK_EQ(sameRotation(a, b), vehicle == 4);
+        }
+    }
+    a.mode1 = 4; b.mode1 = 0; CHECK(!sameRotation(a, b));     // only one of the two is a wave
+    a.mode1 = 4; b.mode1 = 12; CHECK(!samePose(a, b));        // the same wave, another gravity side
+    b.mode1 = 4; b.rw1 = 18; CHECK(!samePose(a, b));          // the hit box is still compared in the wave
+    b.rw1 = 10; b.rh1 = 18; CHECK(!samePose(a, b));
+}
+
+// The checkpoint and fast mode check (runDifference) follows the same rule.
+TEST(run_difference_ignores_rotation_in_the_wave_only) {
+    for (int vehicle = 0; vehicle < 8; vehicle++) {
+        TrialReport a;
+        a.end = Termination::LevelEnd; a.endTick = 2;
+        a.hashes = {1, 2}; a.samples.resize(2);
+        for (auto& s : a.samples) s.mode1 = vehicle;
+        TrialReport b = a;
+        b.samples[1].rot1 = 22.4f;
+        const std::string d = runDifference(a, b);
+        if (vehicle == 4) CHECK(d.empty());
+        else CHECK(d.find("rotation differs at tick 1") != std::string::npos);
+        b.samples[1].rw1 = 18;
+        CHECK(!runDifference(a, b).empty());
+    }
 }
 
 TEST(a_full_level_run_that_hits_the_safety_limit_is_not_a_pass) {

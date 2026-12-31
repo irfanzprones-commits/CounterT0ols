@@ -38,10 +38,17 @@ struct EnvironmentInfo {
     std::string refusal;           // non-empty: this game / level cannot be analysed, and why
 };
 
-// v0.5.12: the parts of player 1 that the state hash (player-core-v1) does not hold but an early stop must see agree: rotation, size of the hit box, vehicle. The same
-// comparison, with the same half degree, as the checkpoint check (PracticeStart.cpp).
+// The rotation part of the pose. In the wave the angle of the node is the tilt of the sprite: it can differ between two runs that are otherwise equal (seen at tick 1,
+// -11.16 against 11.25), so it is not compared while BOTH samples are in the wave (vehicleCode 4; +8 upside down, +16 sideways). Every other mode compares it, half a degree.
+inline bool sameRotation(const Sample& a, const Sample& b) {
+    if ((a.mode1 & 7) == 4 && (b.mode1 & 7) == 4) return true;
+    return std::fabs(std::remainder(double(a.rot1) - double(b.rot1), 360.0)) <= 0.5;
+}
+
+// v0.5.12: the parts of player 1 that the state hash (player-core-v1) does not hold but an early stop must see agree: rotation (sameRotation), size of the hit box, vehicle. The same
+// comparison as the checkpoint check (PracticeStart.cpp).
 inline bool samePose(const Sample& a, const Sample& b) {
-    return std::fabs(std::remainder(double(a.rot1) - double(b.rot1), 360.0)) <= 0.5 && a.rw1 == b.rw1 && a.rh1 == b.rh1 && a.mode1 == b.mode1;
+    return sameRotation(a, b) && a.rw1 == b.rw1 && a.rh1 == b.rh1 && a.mode1 == b.mode1;
 }
 
 struct TrialRequest {

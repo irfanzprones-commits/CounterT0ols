@@ -212,7 +212,7 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
     if (r->header.options.earlyOut)
         out.push_back("EARLY STOP: a run stops, as a pass, once it is back on the verified run for " + std::to_string(r->header.options.rejoinTicks) +
                       " ticks in a row (marked 'rejoined' in the exports). The state compared is the position, speed, gravity, mode flags and held button, and for player 1 also the "
-                      "rotation, hit box and vehicle. It is not the whole state of the game. The setting 'thorough' turns this off.");
+                      "rotation (not in the wave, where the angle is only the sprite's tilt), hit box and vehicle. It is not the whole state of the game. The setting 'thorough' turns this off.");
     if (r->header.options.lookaheadTicks > 0) {
         char b[24];
         std::snprintf(b, sizeof b, "%.3g", double(r->header.options.lookaheadTicks) / double(kTps));
