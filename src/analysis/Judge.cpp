@@ -1,4 +1,5 @@
 #include "Judge.hpp"
+#include "Segment.hpp"
 
 namespace gdfwr::fw {
 
@@ -31,7 +32,11 @@ Outcome judge(const JudgeContext& cx, const TrialReport& rep) {
     // 2. route
     RouteDiff d;
     switch (rep.end) {
-        case Termination::LevelEnd: d = compareRoutes(base.route, rep.route, RouteCheck::Complete); break;
+        case Termination::LevelEnd:
+            // v0.5.14: at the end of a SEGMENT a moved click can leave an event of the last moments a few ticks behind the cut, which is not another route
+            d = rep.endVia == kSegmentEndVia ? compareRoutes(base.route, rep.route, RouteCheck::Prefix, base.endTick - kSegmentRouteSlack)
+                                             : compareRoutes(base.route, rep.route, RouteCheck::Complete);
+            break;
         case Termination::Rejoined: d = compareRoutes(base.route, rep.route, RouteCheck::Prefix, rep.rejoinStart); break;
         default: d = compareRoutes(base.route, rep.route, RouteCheck::Prefix); break;
     }

@@ -58,7 +58,7 @@ EditOutcome restoreEvent(Macro& m, uint32_t seq);   // a removed click comes bac
 // The per-player press / release order stays valid.
 EditOutcome removeClick(Macro& m, uint32_t seq);
 void restoreAll(Macro& m);
-// After ANY edit: NOT_VERIFIED, baseline deleted, saved analysis STALE, edit status updated (3.5).
+// After ANY edit: NOT_VERIFIED, baseline deleted, edit status updated (the saved analysis stays) (3.5).
 void applyEditSideEffects(GdfwrFile& f);
 
 Event* findEvent(Macro& m, uint32_t seq);
@@ -147,6 +147,7 @@ private:
     Hold implied_{0, 0};
     std::array<int32_t, 2> openPress_{-1, -1};
     bool pendingDeath_ = false;
+    int deathTick_ = 0;   // of the pending death
     int lastTick_ = 0;
 };
 

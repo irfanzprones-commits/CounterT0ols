@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 
+#include "analysis/Segment.hpp"
+#include "core/Range.hpp"
 #include "AnalysisScreen.hpp"
 #include "AudioMute.hpp"
 #include "FwAdapter.hpp"
@@ -36,6 +38,8 @@ struct FwSettings {
     bool turboFrames = true;            // v0.5.13, setting "analysis-turbo-frames": V-Sync off while the analysis runs, at least kTurboSliceMs per frame
     bool fastSim = false;               // v0.5.13, setting "fw-fast-sim": leave out drawing / music work in the silent runs, checked (analysis/FastPath.hpp)
     int fastAuditEvery = 10;            // v0.5.13, setting "fw-fast-audit": every N-th fast run is also made in full and compared
+    double startPercent = 0.0;          // v0.5.14, setting "analysis-start-percent": clicks before it are replayed, not measured
+    double endPercent = 100.0;          // v0.5.14, setting "analysis-end-percent": runs are judged up to here only
     bool acceptTransient = true;        // v0.4.5, setting "fw-accept-transient": short settling differences between the silent replay and the real playback do not refuse the measurement
 };
 FwSettings readFwSettings();
@@ -99,7 +103,12 @@ public:
     std::vector<std::string> const& probeLines() const { return m_probe.lines; }
     std::string const& probeFileName() const { return m_probe.fileName; }
 
-    gdfwr::GdfwrFile takeFile() { return std::move(m_file); }   // valid when !nothingMeasured()
+    gdfwr::GdfwrFile takeFile() {   // valid when !nothingMeasured()
+        m_file.level.levelId = m_recordedLevel.levelId;   // v0.5.14: the document keeps the level it was recorded on
+        m_file.level.name = m_recordedLevel.name;
+        m_file.level.dataHash = m_recordedLevel.dataHash;
+        return std::move(m_file);
+    }
     gdfwr::GdfwrFile const& fileRef() const { return m_file; }
     void releaseGame(bool resetLevel) { showWorld(); if (m_lock) m_lock->release(resetLevel); m_shelf.putBack(); m_vsync.end(); m_mute.end(); }   // v0.5.9: sound comes back last
     // v0.4.17: one line for the start of the analysis ("" = Use Practice Mode is off)
@@ -133,6 +142,9 @@ private:
     std::unique_ptr<GameLock> m_lock;                 // before everything that uses the game: destroyed after it
     std::unique_ptr<RealEngineSimulator> m_sim;
     std::vector<int> m_captureTicks;                  // v0.4.17
+    gdfwr::LevelInfo m_recordedLevel;                 // v0.5.14: m_file.level as it was handed in (the job works with the level that is open)
+    gdfwr::AnalysisRange m_range;                     // v0.5.14: A% to B% (core/Range.hpp)
+    std::unique_ptr<gdfwr::fw::SegmentSimulator> m_segment;   // v0.5.14: directly on m_sim; null when the analysis runs to the level end
     std::unique_ptr<gdfwr::fw::FastPathSimulator> m_fast;   // v0.5.13: between m_tier and m_sim; null unless fast mode is on
     bool m_resumedFromFast = false;                   // v0.5.13: windows of an earlier fast-mode result were taken over
     std::string m_fastDroppedWhy;                     // v0.5.13: not empty = fast mode was thrown out and this analysis runs without it

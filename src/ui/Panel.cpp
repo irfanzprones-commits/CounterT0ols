@@ -99,10 +99,6 @@ void loadFrom(std::filesystem::path const& p) {
     auto r = gdfwr::parse(bytes.data(), bytes.size());
     if (!r.ok) return G::alertBox("Load", G::describeCode(r.errorCode) + "\n" + r.errorText);
     std::vector<gdfwr::Warning> warn = r.loadWarnings;
-    if (auto* pl = PlayLayer::get()) {  // Part 8, 8.5.1 step 6
-        auto m = gdfwr::compareLevel(r.file.level, true, pl->m_level->m_levelID.value(), G::levelHash(pl->m_level));
-        gdfwr::applyLevelMatch(r.file, m, warn);
-    }
     S().file = std::move(r.file);
     S().path = p;
     S().dirty = false;  // Load never marks a file VERIFIED by itself
@@ -133,15 +129,6 @@ void finishImport(gdfwr::ImportResult res, std::filesystem::path const& src) {
 // asks the questions the import needs one at a time, then finishes
 void tryImport(gdfwr::SourceMacro const& macro, gdfwr::ImportOptions const& o, std::filesystem::path const& p) {
     auto res = gdfwr::importMacro(macro, o);
-    if (!res.ok && res.askLevelMismatch) {  // 8.6.6: ask again, then flag the file LEVEL_MISMATCH
-        createQuickPopup("Different level", "This macro was recorded on a different level.\nImport it anyway?", "Cancel", "Import anyway",
-                         [macro, opt = o, p](FLAlertLayer*, bool yes) mutable {
-                             if (!yes) return;
-                             opt.acceptLevelMismatch = true;
-                             tryImport(macro, opt, p);
-                         });
-        return;
-    }
     if (!res.ok && res.askPlayerRemap) {
         createQuickPopup("Player 2 only", "Every input is marked player 2, but this level is not 2-player.\nImport them as player 1?", "Cancel", "Use player 1",
                          [macro, opt = o, p](FLAlertLayer*, bool yes) mutable {
@@ -177,13 +164,10 @@ void importFrom(std::filesystem::path const& p) {
 }
 void exportAs(gdfwr::ExportInfo const& fmt) {
     if (!S().file) return;
-    bool mismatch = false;
-    if (auto* pl = PlayLayer::get())
-        mismatch = gdfwr::compareLevel(S().file->level, true, pl->m_level->m_levelID.value(), G::levelHash(pl->m_level)) == gdfwr::LevelMatch::Mismatch;
     std::string t = std::string(fmt.name) + " stores the final run only. Not written:\n";
     for (auto const& s : gdfwr::exportLossList(*S().file)) t += "- " + s + "\n";
     if (fmt.id != gdfwr::ExportFormat::Gdr2) t += "- Level ID, level name and RNG seed\n";
-    for (auto const& w : gdfwr::exportWarnings(*S().file, mismatch)) t += "! " + w.code + ": " + w.detail + "\n";
+    for (auto const& w : gdfwr::exportWarnings(*S().file)) t += "! " + w.code + ": " + w.detail + "\n";
     createQuickPopup("Export", t, "Cancel", "Export", [fmt](FLAlertLayer*, bool yes) {
         if (!yes) return;
         std::string base = gdfwr::defaultFileName(S().file->level.name, localNow(), false, fmt.extension);
@@ -344,15 +328,22 @@ std::string proofPreflight(bool verify = false) {
     if (!Mod::get()->getSettingValue<bool>("trace-playback"))
         return "The settings ask for the silent replay to be compared with a real playback, but \"Record the real playback and compare it\" is off. Turn it on, or set the baseline proof to \"self-consistent\".";
     uint64_t hash = gdfwr::computeMacroHash(s.file->macro);
-    std::string why = gdfwr::realPlaybackProblem(&s.trace, hash, s.file->level.levelId);
+    auto* open = PlayLayer::get();
+    std::string why = gdfwr::realPlaybackProblem(&s.trace, hash, open && open->m_level ? int64_t(open->m_level->m_levelID.value()) : s.file->level.levelId);
     if (!why.empty() && verify)
         return "Verify follows the rules of Analyze: the silent replay is compared with a real playback of this exact macro, and there is none (" + why +
-               ").\n\nAn edit makes a new macro. Press Replay, let it run to the end of the level (or until it dies), then press Verify again.";
+               ").\n\nAn edit makes a new macro. Press Replay, let it run to its end (or until it dies), then press Verify again.";
     if (!why.empty())
-        return "Analyze compares its silent replays with a real playback of this exact macro, and there is none (" + why + ").\n\nPlay the macro with Replay until the level is completed, then press Analyze again.";
+        return "Analyze compares its silent replays with a real playback of this exact macro, and there is none (" + why + ").\n\nPlay the macro with Replay until it ends (the level is completed, or a partial recording is over), then press Analyze again.";
     // v0.4.4: a real playback that DIED is not a reason to stop here. It is the strongest evidence there is about the silent replay (the real game died where the
     // silent replay may not), and refusing beforehand hid exactly that: Analyze now runs, compares, says where the two differ and writes the probe file.
     return "";
+}
+
+// v0.5.14: "Analyze from % / up to %" cannot be used (empty = they can, or they are at their defaults). Verify has no start of its own.
+std::string rangeProblem(bool verify = false) {
+    auto const set = G::readFwSettings();
+    return gdfwr::analysisRange(*S().file, &S().trace, verify ? 0.0 : set.startPercent, set.endPercent).error;
 }
 
 // Why Analyze is not possible right now (empty = it is). One place for the button state and for the "Analyze now?" after an import.
@@ -364,16 +355,7 @@ std::string analyzeReason() {
     if (!s.file) return "No recording is open.";
     if (!s.file->macro.finalRun.exists) return "This recording has no final run.";
     if (!pl) return "Open the level first.";
-    auto lm = gdfwr::compareLevel(s.file->level, true, pl->m_level->m_levelID.value(), G::levelHash(pl->m_level));
-    if (lm == gdfwr::LevelMatch::Mismatch) return "The file belongs to a different level (LEVEL_MISMATCH).";
-    return gdfwr::analysisGate(*s.file, true);
-}
-
-// v0.3.6: the result of the open file is up to date (it is not STALE after an edit and it was not cancelled half way). Analyze asks before it replaces
-// such a result: it takes minutes, and pressing the button again by accident threw a good result away.
-bool analysisIsCurrent() {
-    auto const& s = S();
-    return s.file && s.file->analysis && !s.file->analysis->stale && !s.file->analysis->incomplete;
+    return gdfwr::analysisGate(*s.file);
 }
 
 // ---- Continue after Stop (v0.3.6) -----------------------------------------------------------------------------------------------
@@ -416,10 +398,12 @@ void runAnalyze() {
     if (auto why = analyzeReason(); !why.empty()) return G::alertBox("Analyze", why);
     // a playback that is still running ends here. Its trace is kept (it is the evidence the silent replay is compared with)
     if (S().replay.active) G::stopReplay("Replay stopped: Analyze was started.", gdfwr::TraceEnd::Analyze);
+    G::dropTraceOfAnotherLevel(PlayLayer::get());   // v0.5.14
     if (auto why = proofPreflight(); !why.empty()) return G::alertBox("Analyze needs a real playback", why);
     auto* pl = PlayLayer::get();
     if (!pl || !S().file) return;
-    if (S().trace.end == gdfwr::TraceEnd::Died && gdfwr::realPlaybackProblem(&S().trace, gdfwr::computeMacroHash(S().file->macro), S().file->level.levelId).empty())
+    if (auto why = rangeProblem(); !why.empty()) return G::alertBox("Analyze", why);
+    if (S().trace.end == gdfwr::TraceEnd::Died && gdfwr::realPlaybackProblem(&S().trace, gdfwr::computeMacroHash(S().file->macro), pl->m_level->m_levelID.value()).empty())
         G::notify("Your last Replay of this macro died: Analyze compares the silent replay with that death, and measures nothing unless it agrees.", false);
     // v0.4.17: nothing to measure after the checkpoint: say so instead of quietly analysing the whole level
     if (auto start = G::readPracticeStart(pl); start.active) {
@@ -438,14 +422,16 @@ void runAnalyze() {
 
 // ---- Verify an edited click (v0.5.0) ---------------------------------------------------------------------------------------
 // The job of Analyze with the baseline gate only: the same repeated replays, the same comparison with a real playback, the same settings. It ends before
-// the next click and changes nothing in the file (an edited recording stays NOT_VERIFIED and its old result STALE).
+// the next click and changes nothing in the file (an edited recording stays NOT_VERIFIED).
 void runVerify(uint32_t seq) {
     if (!PlayLayer::get() || !S().file || S().sim.active) return;
     if (auto why = analyzeReason(); !why.empty()) return G::alertBox("Verify", why);
     if (S().replay.active) G::stopReplay("Replay stopped: Verify was started.", gdfwr::TraceEnd::Analyze);
+    G::dropTraceOfAnotherLevel(PlayLayer::get());   // v0.5.14
     if (auto why = proofPreflight(true); !why.empty()) return G::alertBox("Verify needs a real playback", why);
     auto* pl = PlayLayer::get();
     if (!pl || !S().file) return;
+    if (auto why = rangeProblem(true); !why.empty()) return G::alertBox("Verify", why);
     auto set = G::readFwSettings();
     set.engine.baselineOnly = true;
     set.engine.baseline.stopTick = gdfwr::verifyStopTick(S().file->macro, seq);
@@ -631,10 +617,7 @@ protected:
         m_pageLabel->setString(("Page " + std::to_string(page + 1) + " of " + std::to_string(pages())).c_str());
         m_remove->setNormalImage(actionSprite(bRemove, reasonFor(bRemove).empty()));
         m_verify->setNormalImage(actionSprite(bVerify, reasonFor(bVerify).empty()));
-        auto const& f = *S().file;
-        std::string t = !msg.empty() ? msg
-                        : (f.analysis && f.analysis->stale) ? "The result is STALE: the rings show ? until you Analyze again."
-                                                            : "Tap a row, then move it, remove its click or verify it.";
+        std::string t = !msg.empty() ? msg : "Tap a row, then move it, remove its click or verify it.";
         m_info->setString(t.c_str());
         m_info->limitLabelWidth(m_rowW, 0.55f * font::chat(), 0.2f * font::chat());
     }
@@ -692,7 +675,7 @@ protected:
         if (tag >= bM10 && tag <= bP10) {
             static const int d[] = {-10, -1, 1, 10};
             if (r->removed) msg = "This click is removed: Restore it first.";
-            else apply(gdfwr::moveEvent(f.macro, m_sel, r->tick + d[tag - bM10]), "Moved. The file is NOT_VERIFIED now and the old analysis is STALE.");
+            else apply(gdfwr::moveEvent(f.macro, m_sel, r->tick + d[tag - bM10]), "Moved. The file is NOT_VERIFIED now; unchanged clicks keep their numbers.");
         } else if (tag == bRestore) {
             if (!r->edited && !r->removed) msg = "This event was not edited.";
             else apply(gdfwr::restoreEvent(f.macro, m_sel), "Restored.");
@@ -702,7 +685,7 @@ protected:
             msg = "Every click is as recorded.";
         } else if (tag == bRemove) {
             if (auto why = reasonFor(bRemove); !why.empty()) msg = why;
-            else apply(gdfwr::removeClick(f.macro, m_sel), "Removed the press and its release. The file is NOT_VERIFIED and the old analysis is STALE.");
+            else apply(gdfwr::removeClick(f.macro, m_sel), "Removed the press and its release. The file is NOT_VERIFIED; unchanged clicks keep their numbers.");
         }
         if (changed) {
             gdfwr::applyEditSideEffects(f);
@@ -745,11 +728,6 @@ public:
         else l[0] = "File: none";
         if (s.file) {
             l[1] = "Level: " + s.file->level.name + "  [" + std::to_string(s.file->level.levelId) + "]";
-            if (pl) {
-                auto m = gdfwr::compareLevel(s.file->level, true, pl->m_level->m_levelID.value(), G::levelHash(pl->m_level));
-                if (m == gdfwr::LevelMatch::Mismatch) l[1] += "    LEVEL_MISMATCH";
-                if (m == gdfwr::LevelMatch::Changed) l[1] += "    LEVEL_CHANGED";
-            }
         } else if (pl) l[1] = "Level: " + std::string(pl->m_level->m_levelName);
         else l[1] = "Level: none loaded";
         if (rec) {
@@ -864,7 +842,7 @@ private:
                 if (S().session.state() == gdfwr::SessionModel::State::Active) return "Pause Rec";
                 return !S().session.unfinished() && S().resumable ? "Continue Rec" : "Resume Rec";   // v0.3.6: a stopped recording can be continued
             }
-            case tAnalyze: return analysisIsCurrent() ? "Analyze again" : "Analyze";
+            case tAnalyze: return "Analyze";
             case tReplay: return "Replay";
             case tEdit: return "Edit clicks";
             case tSave: return "Save";
@@ -957,19 +935,9 @@ private:
     std::array<CCLabelBMFont*, 5> m_line{};
 };
 
-// v0.3.6: Analyze asks first when the result of this file is already up to date (setting "ask-before-reanalyze", on by default).
 void requestAnalyze(bool closePanel) {
-    auto go = [closePanel] {
-        if (closePanel && s_panel) s_panel->closePanel();
-        runAnalyze();
-    };
-    if (analysisIsCurrent() && Mod::get()->getSettingValue<bool>("ask-before-reanalyze")) {
-        createQuickPopup("Analyze again?",
-                         "This recording is already analyzed and the result is up to date.\nAnalyzing again takes a while and replaces that result.\n\nAnalyze it again?",
-                         "No", "Analyze again", [go](FLAlertLayer*, bool yes) { if (yes) go(); });
-        return;
-    }
-    go();
+    if (closePanel && s_panel) s_panel->closePanel();
+    runAnalyze();
 }
 
 void refreshPanel() {

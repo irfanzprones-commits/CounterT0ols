@@ -59,13 +59,11 @@ struct ImportOptions {
     bool levelTwoPlayer = false, levelDual = false;
     std::string gameVersion, modVersion, sourceFileName;
     int64_t nowUtc = 0;
-    bool acceptLevelMismatch = false;  // the user confirmed after being asked again (8.6.6)
     bool remapPlayer2ToPlayer1 = false;  // the user confirmed; only applies when EVERY input is player 2
 };
 struct ImportResult {
     bool ok = false;
     std::string errorCode, errorText;
-    bool askLevelMismatch = false;  // the file stores a level that differs from the loaded one: ask again
     bool askPlayerRemap = false;    // every input is player 2 on a one-player level: ask
     GdfwrFile file;
 };
@@ -83,7 +81,7 @@ const std::vector<ExportInfo>& exportFormats();
 std::vector<uint8_t> exportMacro(const GdfwrFile& f, ExportFormat format, int frameOffset);
 std::vector<uint8_t> exportGdr2(const GdfwrFile& f, int frameOffset);
 std::vector<std::string> exportLossList(const GdfwrFile& f);       // 8.7.3, shown BEFORE writing
-std::vector<Warning> exportWarnings(const GdfwrFile& f, bool levelMismatch);  // 8.7.1 / 8.7.4
+std::vector<Warning> exportWarnings(const GdfwrFile& f);  // 8.7.1 / 8.7.4
 // Re-read with the matching reader and compare the event count (8.7.1). Empty = ok, otherwise EXPORT_CHECK_FAILED.
 std::string exportCheck(const GdfwrFile& f, const std::vector<uint8_t>& written, const std::string& extension = ".gdr2", int frameOffset = 0);
 

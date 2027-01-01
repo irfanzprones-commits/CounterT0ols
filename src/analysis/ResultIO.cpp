@@ -404,7 +404,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
         o += "     \"effective\": {\"intervals\": " + sets(w.effective) + ", \"primaryTicks\": " + std::to_string(effTicks) + ", \"primaryMs\": " + num(effTime.ms()) + warpJson(effTime) +
              ", \"totalTicks\": " + std::to_string(w.effective.totalTicks()) + ", \"pieces\": " + std::to_string(w.effective.pieceCount()) + "},\n";
         o += std::string("     \"linked\": ") + (w.linked ? "true" : "false") + ", \"partnerTick\": " + std::to_string(w.partnerTick) + ", \"ends\": {\"early\": " +
-             blockerJson(w.headlineBlockerEarly()) + ", \"late\": " + blockerJson(w.headlineBlockerLate()) + "},\n";
+             blockerJson(w.headlineBlockerEarly(s.laterLimit(w))) + ", \"late\": " + blockerJson(w.headlineBlockerLate(s.laterLimit(w))) + "},\n";
         if (s.warpRecorded) {
             const WindowTime t = s.headlineTime(w);
             o += "     \"headlineRtFrames\": " + num(t.frames) + ", \"headlineRtMs\": " + num(t.ms()) + ",\n";
@@ -519,7 +519,7 @@ std::string toCsv(const ResultStore& s, const ExportDifficulty* difficulty) {
     for (const auto& w : s.records) {
         notMeasuredRows(w.input);
         next = std::max(next, size_t(w.input) + 1);
-        const EdgeBlocker be = w.headlineBlockerEarly(), bl = w.headlineBlockerLate();
+        const EdgeBlocker be = w.headlineBlockerEarly(s.laterLimit(w)), bl = w.headlineBlockerLate(s.laterLimit(w));
         o += std::to_string(w.input) + "," + std::to_string(w.tick) + "," + std::to_string(w.player + 1) + "," + edgeName(w.edge) + "," + statusName(w.status) + "," +
              std::to_string(w.headlineTicks()) + "," + rawBasisName(w.rawBasis) + "," + std::to_string(w.rawOrigin) + "," + std::to_string(w.effectiveTicks()) + "," +
              std::to_string(w.effective.pieceCount()) + "," + limitName(w.limitEarly) + "," + limitName(w.limitLate) + "," + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "," +

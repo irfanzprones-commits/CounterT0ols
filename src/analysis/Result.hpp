@@ -77,8 +77,11 @@ std::vector<int> gridOffsets(uint64_t row, size_t clicks, int range);
 
 // A death MORE than this many ticks after the last moved input acts (half a second; one cube jump lasts about 90 ticks) is taken to have come from a LATER part of
 // the level, not from the click: the run had left the click far behind. This is a hint for the reader (the result screen does not call such a window "frame
-// perfect"); it is not part of the measurement, and the exports give the death tick itself.
+// perfect"); it does not change which offsets pass, only how an end is labelled (Death or "N+"), and the exports give the death tick itself.
 inline constexpr int kLaterLimitTicks = 120;
+// v0.5.14: for a click of the tap rule (cube, ball, UFO, spider, swing; orb clicks included) the limit is one second. An orb can launch the player onto a spike
+// 130-200 ticks later, and that death is still this click's own. Only inputs listed in ResultStore::tapSeqs use it.
+inline constexpr int kLaterLimitTapTicks = 240;
 
 // In the note of every dash press window that was judged by the dash press rule (Search.hpp), followed by " at tick <release tick>". A window without it was made
 // before the rule and is measured again.
@@ -93,7 +96,7 @@ struct EdgeBlocker {              // how one side of a window ends: the first of
     Verdict verdict = Verdict::Invalid;
     int deathTick = -1;           // Death: the tick at which the run died
     int ticksAfter = 0;           // Death: deathTick minus the tick at which the last moved input acts in that run
-    bool later = false;           // Death more than kLaterLimitTicks after the last moved input: a LATER part of the level ends the window, not the click itself.
+    bool later = false;           // Death more than the limit (kLaterLimitTicks, or kLaterLimitTapTicks for a tap) after the last moved input: a LATER part of the level ends the window, not the click itself.
                                   // Never for a dash press that died up to its release: all of that time is the press's own (dashPressReleaseTick()).
 };
 
@@ -137,9 +140,9 @@ struct WindowRecord {
     int dashPressReleaseTick() const;   // a dash press judged by the dash press rule: the release tick it was judged up to (read from the note); -1 = any other window
     // What ended the window on each side. blockerAt(): the sample at one offset. headlineBlockers(): the first offsets outside the HEADLINE window (the raw primary
     // piece, or the effective one when the raw window could not be resolved); nothing tested = `tested` false.
-    EdgeBlocker blockerAt(int tau) const;
-    EdgeBlocker headlineBlockerEarly() const;
-    EdgeBlocker headlineBlockerLate() const;
+    EdgeBlocker blockerAt(int tau, int laterLimit = kLaterLimitTicks) const;            // laterLimit: ResultStore::laterLimit(record)
+    EdgeBlocker headlineBlockerEarly(int laterLimit = kLaterLimitTicks) const;
+    EdgeBlocker headlineBlockerLate(int laterLimit = kLaterLimitTicks) const;
 };
 
 struct OptionsSnapshot {          // every setting that can change a result
@@ -198,9 +201,9 @@ struct ResultStore {
     // the press moving alone; a release among them was NOT measured (it has no record): in a tap mode the release is not part of what a click needs.
     std::vector<uint32_t> tapSeqs;
     bool isTap(uint32_t seq) const { return std::binary_search(tapSeqs.begin(), tapSeqs.end(), seq); }
+    int laterLimit(const WindowRecord& r) const { return isTap(r.seq) ? kLaterLimitTapTicks : kLaterLimitTicks; }
     GridResult grid;                      // v0.4.15: the grid test (empty when none was asked for)
     bool complete = false;                // every requested input was analysed to the end of its search
-    bool stale = false;                   // set on load when the macro or level it belongs to has changed
     std::string abortCode, abortMessage;  // why the run stopped early (empty = it did not)
     std::vector<std::string> notes;       // warnings, in words
     // v0.5.2: the baseline's time warp tick by tick (empty = 1 everywhere). `warpRecorded` is false for results of earlier versions: their warp is UNKNOWN, not 1.

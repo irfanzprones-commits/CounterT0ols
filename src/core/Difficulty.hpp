@@ -50,7 +50,7 @@ private:
 std::string difficultyText(double percent);
 
 // The weight and A% of every input of the file's measurement, for the JSON / CSV export. Indexed like the inputs of the result (= the actions of the final run).
-// All zero when the file has no usable numbers (no analysis, stale, not verified).
+// All zero when the file has no usable numbers (no analysis, not verified).
 fw::ExportDifficulty exportDifficulty(const GdfwrFile& f, const DifficultyRules& rules);
 
 }  // namespace gdfwr

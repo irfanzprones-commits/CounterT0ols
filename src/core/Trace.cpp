@@ -50,6 +50,7 @@ const char* traceEndText(TraceEnd e) {
         case TraceEnd::Completed: return "the level was completed";
         case TraceEnd::Died: return "the player died or the level was restarted";
         case TraceEnd::Left: return "the level was left";
+        case TraceEnd::SegmentEnd: return "the recorded segment ended";
         case TraceEnd::Analyze: return "Analyze was started (the replay was stopped)";
     }
     return "?";

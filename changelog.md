@@ -1,3 +1,16 @@
+# 0.5.14 - part of a level (A% to B%), no level or stale locks, orb limit 240 ticks
+**Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs).
+- **Partial recordings.** A recording stopped before the level end is replayed and analysed up to where it stopped. Nothing after that point is simulated. Stopped while dead: the recording ends before the death.
+- **New settings** "Analyze from %" (0) and "Analyze up to %" (100). Clicks before "from" are replayed but not measured; nothing after "up to" is simulated. The percents are read from a Replay of the same macro, so press Replay first.
+- **LEVEL_MISMATCH and LEVEL_CHANGED are gone.** A loaded or imported macro can be replayed and analysed on any open level. A macro that does not fit the level still dies (BASELINE_DIED). A Replay counts as proof only on the level it ran on.
+- **Stale results are gone.** Stored numbers stay visible after edits and on other levels, and "Analyze again?" and "ask-before-reanalyze" are removed: Analyze starts at once and replaces the result.
+- **Orb deaths.** For clicks of the tap rule (orb clicks included) a death up to 240 ticks (1 s) later is the click's own, not "later". It was 120. Stored results keep their old numbers until analysed again.
+- **Limits.**
+- A click less than 1 s before the end of the analysed part is judged over less time: its window may read wider than it is. The result says how many there are.
+- Record removes practice checkpoints and restarts the level, so a recording cannot begin at a checkpoint placed earlier. To start in the middle, use a StartPos (not tried in the game), "Analyze from %", or "Use Practice Mode" with your checkpoint.
+- An imported macro that does not reach the level end needs "Analyze up to %".
+- Another "up to" value changes which inputs are analysed, so the new result replaces the old one.
+
 # 0.5.13-alpha.2 - wave: the sprite's tilt is no longer compared
 **Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs).
 - **The report.** Use Practice Mode and Fast mode were both refused: player 1's rotation at tick 1 was -11.1592 in the baseline and 11.2474 in the other run.

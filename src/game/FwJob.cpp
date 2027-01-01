@@ -85,6 +85,8 @@ FwSettings readFwSettings() {
     o.baseline.replays = clampInt(m->getSettingValue<int64_t>("fw-baseline-replays"), 2, 5);
     s.realPlaybackRequired = m->getSettingValue<std::string>("fw-proof") != "self-consistent";
     s.tracePlayback = m->getSettingValue<bool>("trace-playback");
+    s.startPercent = m->getSettingValue<double>("analysis-start-percent");
+    s.endPercent = m->getSettingValue<double>("analysis-end-percent");
     s.acceptTransient = m->getSettingValue<bool>("fw-accept-transient");
     s.frameShape = m->getSettingValue<std::string>("silent-frame-shape");   // v0.4.9: auto | always | off
     if (s.frameShape != "always" && s.frameShape != "off") s.frameShape = "auto";
@@ -141,8 +143,20 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
     if (m_set.turboFrames) m_vsync.begin();           // v0.5.13
     m_sim = std::make_unique<RealEngineSimulator>(pl);
     m_sim->setOldTicks(!gdfwr::ticksCountSteps(m_file.header.origin == gdfwr::Origin::Imported, m_file.header.modVersion));   // v0.5.1
-    m_actions = gdfwr::makeActions(gdfwr::finalRunEvents(m_file.macro));
     m_macroHash = gdfwr::computeMacroHash(m_file.macro);
+    // v0.5.14: a macro may be analysed on a level it was not recorded on (a StartPos copy, a changed layout). For the job the document carries the level that is OPEN:
+    // that is what the playback evidence, the result header and the probe are about. takeFile() gives it back the level it was recorded on.
+    m_recordedLevel = m_file.level;
+    const gdfwr::LevelInfo here = captureLevel(pl);
+    const bool sameLevel = gdfwr::compareLevel(m_recordedLevel, true, here.levelId, here.dataHash) == gdfwr::LevelMatch::Same;
+    m_file.level.levelId = here.levelId;
+    m_file.level.name = here.name;
+    m_file.level.dataHash = here.dataHash;
+    dropTraceOfAnotherLevel(pl);
+    // v0.5.14: A% to B%. Verify checks an edit, so it has no start of its own. The inputs after B are left out altogether: nothing after B is simulated.
+    m_range = gdfwr::analysisRange(m_file, &State::get().trace, m_set.engine.baselineOnly ? 0.0 : m_set.startPercent, m_set.endPercent);
+    m_actions = gdfwr::makeActions(gdfwr::eventsUpTo(gdfwr::finalRunEvents(m_file.macro), m_range.endTick));
+    if (m_range.error.empty() && m_actions.empty()) m_range.error = "There is no click in the part that was to be analysed.";
     purgeBeforeAnalysis(m_file.level.levelId, m_macroHash);   // v0.5.12-alpha.1: what earlier levels left behind, before the first run
     auto inputs = gdfwr::inputsFromActions(m_actions);
     m_inputs = inputs;
@@ -154,6 +168,13 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
         for (size_t i = 0; i < m_actions.size(); i++) if ((m_actions[i].player & 1) == p) last = int(i);
         if (last >= 0 && !m_actions[size_t(last)].press && m_actions[size_t(last)].synthetic) opt.skipSeqs.insert(m_actions[size_t(last)].seq);
     }
+    // v0.5.14: clicks before A are replayed like every other one, they are only not measured
+    if (m_range.startTick > 0) {
+        size_t first = gdfwr::fw::firstInputAtOrAfter(inputs, m_range.startTick);
+        while (first < inputs.size() && opt.skipSeqs.count(inputs[first].seq)) first++;
+        if (first >= inputs.size()) { if (m_range.error.empty()) m_range.error = "There is no click in the part that was to be analysed."; }
+        else opt.firstInput = int(first);
+    }
     // v0.4.17 (Use Practice Mode): with a checkpoint of the person's only the clicks from there on are measured
     if (m_practice.active) {
         size_t first = gdfwr::fw::firstInputAtOrAfter(inputs, m_practice.tick);
@@ -162,18 +183,20 @@ FwAnalysisJob::FwAnalysisJob(PlayLayer* pl, gdfwr::GdfwrFile file, FwSettings se
             m_practice.active = false;
             m_practice.why = "the macro has no click after the checkpoint";
         } else {
-            opt.firstInput = int(first);
+            opt.firstInput = std::max(opt.firstInput, int(first));
         }
     }
     // ... and in every case the trials may start from automatic checkpoints shortly before the clicks (analysis/PracticeStart.hpp)
     if (m_practice.wanted) m_captureTicks = gdfwr::fw::practiceSnapshotTicks(inputs, size_t(opt.firstInput), opt.search.scanRange + 2);
     // what is known about the original run: the tick at which the recorded run completed the level (a bound), and - the strongest evidence - the real playback
-    if (m_file.header.origin == gdfwr::Origin::Recorded && m_file.level.endTick > 0) opt.baseline.recordedEndTick = m_file.level.endTick;
+    // (v0.5.14: only on the level it was recorded on - another layout may be longer)
+    if (sameLevel && !m_range.bounded() && m_file.header.origin == gdfwr::Origin::Recorded && m_file.level.endTick > 0) opt.baseline.recordedEndTick = m_file.level.endTick;
     // A replay that never reaches the end of the level must not run for ever: the recorded run completed at recordedEndTick (the replay ends no later, plus a
     // second of slack); an import without that is given three minutes after its last input.
     {
         const long long lastInput = inputs.empty() ? 0 : inputs.back().tick;
-        const long long limit = opt.baseline.recordedEndTick > 0 ? (long long)opt.baseline.recordedEndTick + 240 : lastInput + 240LL * 180;
+        const long long limit = m_range.bounded() ? (long long)m_range.endTick + 240
+                                : opt.baseline.recordedEndTick > 0 ? (long long)opt.baseline.recordedEndTick + 240 : lastInput + 240LL * 180;
         opt.baseline.hardLimitTick = int(std::min<long long>(limit, INT_MAX / 2));
     }
     const int64_t levelId = m_file.level.levelId;
@@ -203,8 +226,13 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
     gdfwr::fw::ISimulator* sim = m_sim.get();
     m_tier.reset();
     m_fast.reset();
+    m_segment.reset();
+    if (m_range.bounded()) {   // v0.5.14: innermost, so that fast mode and checkpoints see the end of the segment as the end of the run
+        m_segment = std::make_unique<gdfwr::fw::SegmentSimulator>(*m_sim, m_range.endTick);
+        sim = m_segment.get();
+    }
     if (m_set.fastSim && m_fastDroppedWhy.empty() && !m_opt.baselineOnly) {
-        m_fast = std::make_unique<gdfwr::fw::FastPathSimulator>(*m_sim, m_set.fastAuditEvery);
+        m_fast = std::make_unique<gdfwr::fw::FastPathSimulator>(*sim, m_set.fastAuditEvery);
         sim = m_fast.get();
     }
     if (m_practice.wanted && !m_practiceDropped) {
@@ -212,7 +240,7 @@ std::unique_ptr<gdfwr::fw::Engine> FwAnalysisJob::makeEngine() {
         sim = m_tier.get();
     }
     auto e = std::make_unique<gdfwr::fw::Engine>(*sim, m_inputs, m_opt, m_header);
-    if (m_practice.active && m_file.fw) e->keepOutsideRange(*m_file.fw);   // the windows before the checkpoint stay, where they are of the same measurement
+    if ((m_practice.active || m_opt.firstInput > 0) && m_file.fw) e->keepOutsideRange(*m_file.fw);   // the windows before the checkpoint stay, where they are of the same measurement
     // v0.4.8 (save point): an earlier run of this macro that was stopped (Save point, Cancel, a budget) is where this one starts. The engine takes over the windows it finished
     // when the measurement is the same (same inputs, same baseline, same options) and measures everything else again; a complete result is never continued, it is replaced.
     // The one exception: "Free clicks: Full" on a result that skipped some keeps the other windows and measures only the skipped ones.
@@ -246,7 +274,8 @@ void FwAnalysisJob::planFrames() {
     if (m_set.frameShape == "off" || !m_set.tracePlayback) return;
     if (!gdfwr::realPlaybackProblem(&S.trace, m_macroHash, m_file.level.levelId).empty()) return;   // no usable real playback of THIS macro: nothing to copy
     // a real death is handled by the probe, not by this (v0.5.0: a Verify compares only up to its stop tick, so a death behind it does not matter)
-    if (S.trace.end == gdfwr::TraceEnd::Died && !(m_opt.baselineOnly && gdfwr::realDeathTick(S.trace) > m_opt.baseline.stopTick)) return;
+    if (S.trace.end == gdfwr::TraceEnd::Died && !(m_opt.baselineOnly && gdfwr::realDeathTick(S.trace) > m_opt.baseline.stopTick) &&
+        !(m_range.bounded() && gdfwr::realDeathTick(S.trace) > m_range.endTick)) return;   // v0.5.14: a death after B is outside the analysis
     S.frameShape = gdfwr::frameShapeOf(S.trace);
     S.frameDefault = gdfwr::frameShapeDefault(S.frameShape);
     m_sim->useFrameShape(m_set.frameShape == "always", true);
@@ -316,6 +345,12 @@ FwAnalysisJob::~FwAnalysisJob() {
 
 bool FwAnalysisJob::pump(double budgetMs) {
     if (m_finished) return true;
+    if (!m_range.error.empty()) {   // v0.5.14: nothing to analyse, said before anything is run
+        m_finished = m_nothing = true;
+        showWorld();
+        m_message = m_range.error;
+        return true;
+    }
     namespace prof = gdfwr::prof;
     if (m_lastSliceEnd && prof::get().on) prof::get().add(prof::Slot::Frame, prof::nowNs() - m_lastSliceEnd);
     m_lastSliceEnd = 0;
@@ -643,7 +678,6 @@ void FwAnalysisJob::buildFile() {
     // the measurement itself
     gdfwr::fw::ResultStore store = res;
     store.header.macroHash = m_macroHash;
-    store.stale = false;
     const std::vector<std::string> practice = practiceLines(base.endTick);   // v0.4.17
     for (auto const& l : practice) store.notes.push_back(l);
     // v0.5.9-alpha.3: the start check of the adapter found something. Said in the result and the files: a level that does this is worth knowing about.
@@ -667,6 +701,29 @@ void FwAnalysisJob::buildFile() {
         store.notes.push_back("Your checkpoint was not on the macro's path: at its tick the checkpoint is at x " + std::to_string(int(m_practice.x)) + " and the macro at x " +
                               std::to_string(int(base.samples[size_t(m_practice.tick)].x1)) + ".");
     if (m_tier && m_tier->everUsed()) store.header.snapshotTier = "practice-checkpoint";
+    // v0.5.14: which part this result is about
+    if (m_range.bounded() || m_range.startTick > 0) {
+        auto const& pct = State::get().trace.percent;
+        auto where = [&pct](int tick) {
+            std::string t = "tick " + std::to_string(tick);
+            if (tick >= 0 && size_t(tick) < pct.size() && pct[size_t(tick)] >= 0.f) {
+                char p[24];
+                std::snprintf(p, sizeof p, " (%.1f%%)", double(pct[size_t(tick)]));
+                t += p;
+            }
+            return t;
+        };
+        std::string note = "Analysed part: from " + where(m_range.startTick) + " to " + (m_range.bounded() ? where(m_range.endTick) : std::string("the level end")) + ".";
+        if (m_range.startTick > 0) note += " Earlier clicks are replayed but not measured by this run.";
+        if (m_range.bounded()) note += " Nothing after the end of the part is simulated.";
+        store.notes.push_back(note);
+        if (m_range.bounded()) {
+            const int nearEnd = int(std::count_if(store.records.begin(), store.records.end(), [&](auto const& r) { return r.tick > m_range.endTick - gdfwr::kSegmentEdgeTicks; }));
+            if (nearEnd > 0)
+                store.notes.push_back(std::to_string(nearEnd) + " input(s) lie less than 1 second (240 ticks) before the end of the analysed part: they are judged over less time, "
+                                      "and their windows may read wider than they are.");
+        }
+    }
     m_file.fw = std::move(store);
     // its per-click view
     gdfwr::ViewOptions vo;
@@ -684,7 +741,7 @@ void FwAnalysisJob::buildFile() {
     // the document
     m_file.header.verify = gdfwr::VerifyStatus::Verified;
     m_file.header.verifyFailTick = -1;
-    if (m_file.header.origin != gdfwr::Origin::Recorded) {   // an import becomes COMPLETED here: the game said so
+    if (m_file.header.origin != gdfwr::Origin::Recorded && !m_range.bounded()) {   // an import becomes COMPLETED here: the game said so
         m_file.header.rec = gdfwr::RecStatus::Completed;
         if (m_file.level.endTick <= 0) m_file.level.endTick = base.endTick;
     }
@@ -711,8 +768,8 @@ void FwAnalysisJob::buildFile() {
     }
     // what the baseline was proven against (for the result screen)
     char b[260];
-    std::snprintf(b, sizeof b, "The unchanged macro was replayed %d times by the game and every tick was identical (%d ticks to the level end, %s).", base.replays, base.endTick,
-                  base.endVia.empty() ? "end of level" : base.endVia.c_str());
+    std::snprintf(b, sizeof b, "The unchanged macro was replayed %d times by the game and every tick was identical (%d ticks to the %s, %s).", base.replays, base.endTick,
+                  m_range.bounded() ? "end of the analysed part" : "level end", base.endVia.empty() ? "end of level" : base.endVia.c_str());
     m_proof.push_back(b);
     m_proof.push_back("Compared with the original run: " + gdfwr::describeOriginalCheck(base.original) + ".");
     if (m_framesTried)   // v0.4.9

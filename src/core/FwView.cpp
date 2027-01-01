@@ -27,7 +27,7 @@ StopReason stopOf(fw::Limit l) {
 }
 
 // The headline window (RAW, counted from the action time) of one record.
-void fillWindow(WindowResult& w, const fw::WindowRecord& rec, bool isRelease) {
+void fillWindow(WindowResult& w, const fw::WindowRecord& rec, bool isRelease, int laterLimit) {
     w = WindowResult{};
     w.fwStatus = uint8_t(rec.status);
     w.pieces = rec.effective.pieceCount();
@@ -42,11 +42,11 @@ void fillWindow(WindowResult& w, const fw::WindowRecord& rec, bool isRelease) {
     w.edgeEarlyLo = w.early; w.edgeEarlyHi = w.early + 1;
     w.edgeLateLo = w.late; w.edgeLateHi = w.late + 1;
     // Is the edge of the raw window an edge that was FOUND (a tested offset beyond it fails or acts later), or a limit of the search?
-    // A found edge that is a death far later in the level (fw::kLaterLimitTicks after the last moved click acts) was not caused by this click: the window is
+    // A found edge that is a death far later in the level (fw::ResultStore::laterLimit ticks after the last moved click acts) was not caused by this click: the window is
     // then "at least" that wide on that side (Cap, shown as N+), not an edge of the click.
     auto tested = [&](int tau) { return std::any_of(rec.samples.begin(), rec.samples.end(), [&](const fw::SampleRec& s) { return s.tau == tau; }); };
     const int tauEarly = pr->lo - 1 + rec.rawOrigin, tauLate = pr->hi + 1 + rec.rawOrigin;
-    const fw::EdgeBlocker blockEarly = rec.blockerAt(tauEarly), blockLate = rec.blockerAt(tauLate);
+    const fw::EdgeBlocker blockEarly = rec.blockerAt(tauEarly, laterLimit), blockLate = rec.blockerAt(tauLate, laterLimit);
     w.stopEarly = tested(tauEarly) ? (blockEarly.later ? StopReason::Cap : StopReason::Death)
                                    : stopOf(rec.limitEarly == fw::Limit::None ? fw::Limit::RangeCap : rec.limitEarly);
     w.stopLate = tested(tauLate) ? (blockLate.later ? StopReason::Cap : StopReason::Death)
@@ -89,7 +89,7 @@ void annotateTimeWarp(AnalysisData& d, const fw::ResultStore& r) {
 
 int realTimeLevelTicks(const GdfwrFile& f) {
     const int end = f.level.endTick;
-    if (end <= 0 || !f.fw || f.fw->stale || f.fw->warp.empty()) return end;
+    if (end <= 0 || !f.fw || f.fw->warp.empty()) return end;
     return std::max(1, int(fw::windowTime(f.fw->warp, 0, end - 1).frames + 0.5));
 }
 
@@ -105,7 +105,6 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
     d.wholeClick = false;
     d.subTickMode = false;
     d.macroHash = opt.macroHash;
-    d.stale = false;
     d.incomplete = !r.complete;
 
     std::vector<const fw::WindowRecord*> byInput(actions.size(), nullptr);
@@ -130,8 +129,8 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
             // the tap rule: in a tap mode the press was measured alone and the release was not measured at all (the result lists it as a tap input)
             auto tapAt = [&](int idx) { return idx >= 0 && size_t(idx) < r.inputs.size() && r.isTap(r.inputs[size_t(idx)].seq); };
             const bool pressTap = tapAt(pressIdx), relTap = tapAt(relIdx) && !rout;
-            if (rin) fillWindow(c.in, *rin, false);
-            if (rout) fillWindow(c.out, *rout, true);
+            if (rin) fillWindow(c.in, *rin, false, r.laterLimit(*rin));
+            if (rout) fillWindow(c.out, *rout, true, r.laterLimit(*rout));
             // v0.5.11: a release stopped early under a low cap has both sides open because the search stopped, not because nothing limits it: it stays "N+"
             if (rout && r.header.options.maxWindow < kRingMaxWindow && rout->freeSkipped()) c.out.releaseInsensitive = false;
             if (relIdx < 0) { c.out.analysed = true; c.out.na = true; }     // undefined: the run ends while holding
@@ -150,9 +149,9 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
             // its stop reason is Cap, so it is never frame perfect; the flag says why)
             auto fp = [](const WindowResult& w) { return w.analysed && !w.na && w.early == 0 && w.late == 0 && w.stopEarly == StopReason::Death && w.stopLate == StopReason::Death; };
             if (fp(c.in) || fp(c.out)) f |= ClickFlag::FramePerfect;
-            auto laterEnd = [](const fw::WindowRecord* x) {
+            auto laterEnd = [&r](const fw::WindowRecord* x) {
                 if (!x || x->status == fw::Status::Unknown || x->status == fw::Status::Unstable || x->status == fw::Status::Dead || !x->rawResolved()) return false;
-                return x->headlineBlockerEarly().later || x->headlineBlockerLate().later;
+                return x->headlineBlockerEarly(r.laterLimit(*x)).later || x->headlineBlockerLate(r.laterLimit(*x)).later;
             };
             if (laterEnd(rin) || laterEnd(rout)) f |= ClickFlag::LaterLimit;
             if (c.out.releaseInsensitive && !relTap) f |= ClickFlag::ReleaseInsensitive;
@@ -176,7 +175,7 @@ std::vector<std::string> explainLines(const fw::ResultStore* r) {
     out.push_back("Every window was measured by running the game itself with the click moved (240 TPS physics, 1 tick = 4.17 ms). The headline number is the RAW window: how many "
                   "ticks the click can sit at and still pass, counting only presses that act at once. 'eff' is the EFFECTIVE window, which also counts early presses that wait in the "
                   "input buffer. A '+' means the number is a lower bound: the search ran into a limit (a neighbouring click, the start or end of the level, or the search range), or the "
-                  "window only ends at a death far later in the level (flag LATER-LIMIT: the click itself did not end it). 'gaps' means the passing ticks are not one block.");
+                  "window only ends at a death far later in the level (flag LATER-LIMIT: the click itself did not end it; far = more than 120 ticks after it, 240 for a tap or orb click under the tap rule). 'gaps' means the passing ticks are not one block.");
     if (!r) return out;
     switch (r->header.options.windowModel) {
         case int(fw::WindowModel::Linked):

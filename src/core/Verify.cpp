@@ -1,4 +1,5 @@
 #include "Verify.hpp"
+#include "analysis/Segment.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -89,7 +90,8 @@ VerifyReport verifyReport(const fw::BaselineRecord* base, const fw::BaselineFail
     if (base && !failure) {
         v.kind = VerifyReport::Kind::Pass;
         v.title = "Verify: PASS";
-        v.text = base->stoppedAtTick ? "The edited macro survives up to tick " + tick(stopTick) + ", just before the next click." + scope
+        v.text = base->endVia == fw::kSegmentEndVia ? "The edited macro reaches the end of the recorded / analysed part at tick " + tick(base->endTick) + "."
+                 : base->stoppedAtTick ? "The edited macro survives up to tick " + tick(stopTick) + ", just before the next click." + scope
                                      : "The edited macro reaches the end of the level at tick " + tick(base->endTick) + ".";
         v.text += "\nProof: " + describeOriginalCheck(base->original) + ".";
         return v;

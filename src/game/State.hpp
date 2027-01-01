@@ -1,6 +1,7 @@
 // Global mod state shared by hooks, jobs and UI. Everything that touches the game lives in game/ and ui/;
 // everything under core/ is plain C++ without Geode.
 #pragma once
+#include <climits>
 #include <Geode/Geode.hpp>
 
 #include <algorithm>
@@ -156,6 +157,7 @@ std::string describeProbeKnobs(SilentCfg const& c, SilentCfg const* base);   // 
 
 struct ReplayState {
     bool active = false;
+    int endTick = INT_MAX;            // v0.5.14: the last tick of a partial recording (core/Range.hpp); INT_MAX = play to the level end
     bool oldTicks = false;            // v0.5.1: the macro's ticks are not step counts (recorded by 0.5.0 or older): a time warp ends the playback
     bool started = false;             // v0.4.7: the first processCommands call after the restart has been seen with a tick near 0 (until then nothing of the macro is fed, see replayPre)
     int staleSkipped = 0;             // v0.4.7: calls that were skipped because the level clock still showed the tick of the run before the restart

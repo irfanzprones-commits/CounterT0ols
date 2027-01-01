@@ -1,4 +1,5 @@
 #include "Baseline.hpp"
+#include "Segment.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -146,7 +147,7 @@ BaselineBuilder::State BaselineBuilder::feed(TrialReport r) {
     rec_.finalHash = ref_.finalHash;
     rec_.endVia = ref_.endVia;
     rec_.replays = done_;
-    rec_.stoppedAtTick = ref_.end == Termination::Horizon;
+    rec_.stoppedAtTick = ref_.end == Termination::Horizon || ref_.endVia == kSegmentEndVia;   // either way: the level goes on
 
     // ---- the original run ----
     OriginalCheck oc;

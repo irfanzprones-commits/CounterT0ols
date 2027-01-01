@@ -260,7 +260,7 @@ TEST(view_re_expresses_windows_and_never_adds_a_claim) {
     auto m = measure(g, threeJumps(), 450);
     const auto& v = *m.file.analysis;
     CHECK_EQ(v.clicks.size(), size_t(3));
-    CHECK(v.specVersion == kAnalysisSpec && !v.stale && !v.incomplete);
+    CHECK(v.specVersion == kAnalysisSpec && !v.incomplete);
     for (const auto& c : v.clicks) {
         CHECK(c.in.analysed && c.in.early == 5 && c.in.late == 4 && c.in.window() == 10);
         CHECK(c.in.stopEarly == StopReason::Death && c.in.stopLate == StopReason::Death && !c.in.lowerBound());
@@ -407,7 +407,7 @@ TEST(file_keeps_the_measurement_and_the_view_across_a_save) {
     auto bytes = serialize(m.file);
     auto r = parse(bytes.data(), bytes.size());
     CHECK(r.ok && r.file.fw.has_value() && r.file.analysis.has_value());
-    CHECK(th::sameStore(*r.file.fw, m.res) && !r.file.fw->stale && !r.file.analysis->stale);
+    CHECK(th::sameStore(*r.file.fw, m.res));
     CHECK_EQ(r.file.analysis->clicks.size(), m.file.analysis->clicks.size());
     CHECK(serialize(r.file) == bytes);                                              // canonical: saving what was loaded gives the same file
     // a file from a mod without the new section still loads, and has no measurement
@@ -415,20 +415,14 @@ TEST(file_keeps_the_measurement_and_the_view_across_a_save) {
     auto pb = serialize(plain); auto pr = parse(pb.data(), pb.size());
     CHECK(pr.ok && !pr.file.fw.has_value() && pr.file.analysis.has_value());
 }
-TEST(file_marks_the_measurement_stale_when_the_macro_or_level_changed) {
+TEST(file_keeps_the_stored_measurement_when_the_macro_differs) {
     toy::Game g; g.lvl = threeSpikes();
     auto m = measure(g, threeJumps(), 450);
-    {   // the macro was edited after the analysis (hash differs on load)
-        GdfwrFile f = m.file; f.macro.events[0].editedTick += 1; f.macro.macroHash = computeMacroHash(f.macro);
-        auto b = serialize(f); auto r = parse(b.data(), b.size());
-        CHECK(r.ok && r.file.fw->stale && r.file.analysis->stale);
-        CHECK(buildReplayPlan(r.file).note.find("STALE") != std::string::npos);
-    }
-    {   // the level data changed
-        GdfwrFile f = m.file; std::vector<Warning> w;
-        applyLevelMatch(f, LevelMatch::Changed, w);
-        CHECK(f.fw->stale && f.analysis->stale && !w.empty());
-    }
+    GdfwrFile f = m.file; f.macro.events[0].editedTick += 1; f.macro.macroHash = computeMacroHash(f.macro);   // edited after the analysis
+    auto b = serialize(f); auto r = parse(b.data(), b.size());
+    CHECK(r.ok && r.file.fw.has_value() && r.file.analysis.has_value());
+    CHECK(th::sameStore(*r.file.fw, m.res));
+    CHECK(buildReplayPlan(r.file).numbers);
 }
 TEST(file_damaged_measurement_is_dropped_and_the_view_survives) {
     toy::Game g; g.lvl = threeSpikes();
@@ -450,16 +444,16 @@ TEST(file_damaged_view_is_rebuilt_from_the_measurement) {
     auto r = parse(bytes.data(), bytes.size());
     CHECK(r.ok && r.file.fw.has_value() && r.file.analysis.has_value());
     CHECK_EQ(r.file.analysis->clicks.size(), size_t(3));
-    CHECK(r.file.analysis->clicks[0].in.window() == 10 && !r.file.analysis->stale);
+    CHECK(r.file.analysis->clicks[0].in.window() == 10);
     bool rebuilt = false; for (const auto& w : r.loadWarnings) if (w.code == code::FwViewRebuilt) rebuilt = true;
     CHECK(rebuilt);
 }
-TEST(editing_the_macro_makes_both_the_view_and_the_measurement_stale) {
+TEST(editing_the_macro_keeps_the_view_and_the_measurement) {
     toy::Game g; g.lvl = threeSpikes();
     auto m = measure(g, threeJumps(), 450);
     GdfwrFile f = m.file;
     applyEditSideEffects(f);
-    CHECK(f.fw->stale && f.analysis->stale && !f.baseline.has_value());
+    CHECK(f.fw.has_value() && f.analysis.has_value() && !f.baseline.has_value());
 }
 
 int main() { return runAllTests(); }
@@ -750,7 +744,7 @@ TEST(file_keeps_what_was_not_measured_and_the_tap_flag_across_a_save) {
     CHECK(r.ok && r.file.fw.has_value() && r.file.analysis.has_value());
     if (!r.ok || !r.file.fw || !r.file.analysis) return;
     CHECK(th::sameStore(*r.file.fw, m.res));
-    CHECK(r.file.fw->header.options.tapRule && r.file.fw->tapSeqs == m.res.tapSeqs && !r.file.fw->stale);
+    CHECK(r.file.fw->header.options.tapRule && r.file.fw->tapSeqs == m.res.tapSeqs);
     CHECK_EQ(r.file.analysis->clicks.size(), size_t(3));
     for (const auto& c : r.file.analysis->clicks) {
         CHECK(c.flags & ClickFlag::TapMode);

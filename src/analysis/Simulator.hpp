@@ -69,6 +69,10 @@ struct TrialRequest {
     int horizonTick = INT_MAX;                         // last tick to simulate (inclusive), unless toCompletion
     bool toCompletion = false;                         // run until the game reports the end of the level or the player dies; horizon and rejoin are ignored
     int hardLimitTick = INT_MAX;                       // never simulate past this tick; a toCompletion run that gets there is Invalid
+    // v0.5.14: set by SegmentSimulator (Segment.hpp) only: this was a run "to the end", and the end is horizonTick. A simulator treats it as one where it keeps facts about
+    // whole runs; such a run that reaches horizonTick alive has "reached the end".
+    bool toSegmentEnd = false;
+    bool wholeRun() const { return toCompletion || toSegmentEnd; }
     // Early stop. From `rejoinAfterTick` on (>= 0), stop as soon as the state hash equals baselineHashes[t] for `rejoinTicks` ticks in a row.
     int rejoinAfterTick = -1;
     int rejoinTicks = 60;

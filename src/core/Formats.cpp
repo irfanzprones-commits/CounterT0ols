@@ -191,13 +191,10 @@ ImportResult importMacro(const SourceMacro& s, const ImportOptions& o) {
         for (auto& e : ev) e.player = 0;
         remapped = true;
     }
-    bool levelDiffers = (s.levelId && *s.levelId != o.levelId);
-    if (levelDiffers && !o.acceptLevelMismatch) { res.askLevelMismatch = true; return fail(code::LevelMismatch, "The macro was recorded on a different level. Continue anyway?"); }
 
     // 8.6.5 cleaning: alternate press/release per player, nothing is changed silently
     GdfwrFile f;
     auto warn = [&](std::string_view c, std::string d) { f.header.warnings.push_back({std::string(c), std::move(d)}); };
-    if (levelDiffers) warn(code::LevelMismatch, "source level " + std::to_string(*s.levelId) + " differs from the loaded level");
     if (remapped) warn(code::ImportPlayerRemapped, "all inputs were marked player 2 and were imported as player 1");
     if (!s.levelId) warn(code::ImportLevelUnchecked, "the level was chosen by the user only");
     std::vector<E> clean;
@@ -337,13 +334,12 @@ std::vector<std::string> exportLossList(const GdfwrFile& f) {
     return l;
 }
 
-std::vector<Warning> exportWarnings(const GdfwrFile& f, bool levelMismatch) {
+std::vector<Warning> exportWarnings(const GdfwrFile& f) {
     std::vector<Warning> w;
     if (f.header.verify != VerifyStatus::Verified || f.header.rec == RecStatus::Partial)
         w.push_back({"EXPORT_NOT_VERIFIED", "the file is not VERIFIED or is PARTIAL"});
     bool unc = std::any_of(f.macro.events.begin(), f.macro.events.end(), [](const Event& e) { return e.flags & EventFlag::UncertainTick; });
     if (unc) w.push_back({std::string(code::ExportUncertain), "ticks are only exact to " + std::to_string(f.timing.clickResolution) + " ticks"});
-    if (levelMismatch) w.push_back({std::string(code::ExportLevel), "the file belongs to a different level"});
     return w;
 }
 

@@ -28,7 +28,7 @@ bool replayBucketShown(ReplayBucket b, int maxWindow) {
     return maxWindow >= kRingMaxWindow || lowest[int(b)] <= maxWindow;
 }
 int replayMaxWindow(const GdfwrFile& f, int preset) {
-    if (!f.fw || f.fw->stale || f.fw->header.options.maxWindow >= preset) return preset;
+    if (!f.fw || f.fw->header.options.maxWindow >= preset) return preset;
     const bool stoppedEarly = std::any_of(f.fw->records.begin(), f.fw->records.end(), [](const fw::WindowRecord& r) { return r.freeSkipped(); });
     return stoppedEarly ? f.fw->header.options.maxWindow : preset;
 }
@@ -214,28 +214,32 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam, int maxFra
     p.maxWindow = replayMaxWindow(f, maxFrameWindow);
     if (!f.macro.finalRun.exists || finalRunEvents(f.macro).empty()) { p.reason = "There is no macro to replay."; return p; }
     if (!f.analysis) p.note = "No analysis yet: the replay shows the macro only. Run Analyze for the window numbers.";
-    else if (f.analysis->stale) p.note = "The analysis is STALE: the replay shows the macro only. Run Analyze again for the window numbers.";
-    else if (f.header.verify != VerifyStatus::Verified) p.note = "The file is not VERIFIED: the replay shows the macro only.";
+    else if (f.header.verify == VerifyStatus::Failed) p.note = "The file failed verification: the replay shows the macro only.";
     p.numbers = p.note.empty();
-    std::map<std::pair<int, uint32_t>, const ClickResult*> byClick;
-    if (p.numbers) for (const auto& c : f.analysis->clicks) byClick[{c.player, c.index}] = &c;
-    std::array<int, 2> k{0, 0};  // action counter per player stream
+    // 0.5.14: a window is matched with its input by the TICK it was measured at, not by the click's number: a stored result stays usable after an edit, and a
+    // moved or removed click must not hand its numbers (or its neighbours') to another one.
+    std::map<std::pair<int, int>, const ClickResult*> byPress, byRelease;
+    if (p.numbers)
+        for (const auto& c : f.analysis->clicks) {
+            byPress[{c.player, c.press}] = &c;
+            if (c.release >= 0) byRelease[{c.player, c.release}] = &c;
+        }
     for (const auto& e : finalRunEvents(f.macro)) {
         ReplayRing r;
         r.tick = e.editedTick;
         r.player = e.player;
         r.press = e.type == EventType::Press;
         r.maxWindow = p.maxWindow;
-        int a = k[e.player & 1]++;
-        auto it = byClick.find({e.player, uint32_t(a / 2)});
-        if (it != byClick.end()) {
+        const auto& index = r.press ? byPress : byRelease;
+        const auto it = index.find({e.player, e.editedTick});
+        if (it != index.end()) {
             const ClickResult& c = *it->second;
-            const WindowResult& w = (a % 2 == 0) ? c.in : c.out;
+            const WindowResult& w = r.press ? c.in : c.out;
             // v0.4.14: NotAnalysed is a flag of the whole CLICK (one of its two windows has no result). It is not tested here: `!w.analysed` says it for this edge alone, so a
             // finished press keeps its number when a save point stopped the analysis before (or during) its release.
             // not a number to show: unreliable / random / unstable / not analysed / raw window unresolved, or no measurement at all
             bool bad = (c.flags & (ClickFlag::Unreliable | ClickFlag::Random | ClickFlag::Unstable | ClickFlag::RawUnresolved)) || !w.analysed || w.na;
-            r.tapRelease = a % 2 != 0 && w.notMeasured;
+            r.tapRelease = !r.press && w.notMeasured;
             if (c.flags & ClickFlag::Dead) { r.insensitive = true; bad = true; }   // measured: removing this click changes nothing (not a window to count)
             else if (w.notMeasured) r.insensitive = true;                          // the release of a tap: not measured, so not shown, not heard, not counted
             else if (!bad && w.releaseInsensitive) r.insensitive = true;   // measured: this release never mattered (not a window to count)

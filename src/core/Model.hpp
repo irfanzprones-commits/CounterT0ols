@@ -20,18 +20,14 @@ inline constexpr uint16_t kMinReaderVersion = 1;
 // v0.5.0: a file with removed events needs a reader that knows EventFlag::Removed. An older mod would silently play the removed clicks again, so such a
 // file is written with minReader 2 and the older mod refuses it. A file without removed events is still written for version 1.
 inline constexpr uint16_t kRemovedReaderVersion = 2;
-// The measurement a result was made with. "fw-1" is the rebuilt analysis (src/analysis): every verdict comes from the game engine, the baseline replay
-// was proven to reproduce itself before anything was measured, and every window carries a status (exact / at least / unknown / unstable / dead).
-// A legacy result with any other spec was measured with the old engine (silent-replay calibration, stop-at-first-failure scan, hash-only passes):
-// it is marked STALE when a file is loaded, so it can never pass as a current result.
+// The engine version a result was made with. It is recorded; a result is never refused or marked because of it.
 inline constexpr std::string_view kAnalysisSpec = "fw-1";
-inline bool analysisSpecIsCurrent(std::string_view v) { return v == kAnalysisSpec; }
 
 // ---- codes (Appendix B) ----------------------------------------------------
 namespace code {
 inline constexpr std::string_view CoarseInput = "COARSE_INPUT", SyntheticEvents = "SYNTHETIC_EVENTS",
-    RandomUncaptured = "RANDOM_UNCAPTURED", PassedOnRetry = "PASSED_ON_RETRY", LevelMismatch = "LEVEL_MISMATCH",
-    LevelChanged = "LEVEL_CHANGED", DerivedDropped = "DERIVED_DROPPED", FwViewRebuilt = "FW_VIEW_REBUILT", FwRouteCoverage = "FW_ROUTE_COVERAGE", FwSelfConsistent = "FW_SELF_CONSISTENT", FwSettlingDiff = "FW_SETTLING_DIFF",
+    RandomUncaptured = "RANDOM_UNCAPTURED", PassedOnRetry = "PASSED_ON_RETRY",
+    DerivedDropped = "DERIVED_DROPPED", FwViewRebuilt = "FW_VIEW_REBUILT", FwRouteCoverage = "FW_ROUTE_COVERAGE", FwSelfConsistent = "FW_SELF_CONSISTENT", FwSettlingDiff = "FW_SETTLING_DIFF",
     FwEndInferred = "FW_END_INFERRED", FwNoDeadCheck = "FW_NO_DEAD_CHECK", TpsChanged = "TPS_CHANGED",
     UnreliableInput = "UNRELIABLE_INPUT", UnreliableTick = "UNRELIABLE_TICK", InvalidSequence = "INVALID_SEQUENCE",
     UnsupportedDevice = "UNSUPPORTED_DEVICE",
@@ -43,7 +39,7 @@ inline constexpr std::string_view CoarseInput = "COARSE_INPUT", SyntheticEvents 
     ImportLevelUnchecked = "IMPORT_LEVEL_UNCHECKED", ImportPlayerRemapped = "IMPORT_PLAYER_REMAPPED",
     LoadNeedsNewerMod = "LOAD_NEEDS_NEWER_MOD", LoadFileDamaged = "LOAD_FILE_DAMAGED",
     SaveWriteFailed = "SAVE_WRITE_FAILED",
-    ExportUncertain = "EXPORT_UNCERTAIN", ExportLevel = "EXPORT_LEVEL", ExportCheckFailed = "EXPORT_CHECK_FAILED";
+    ExportUncertain = "EXPORT_UNCERTAIN", ExportCheckFailed = "EXPORT_CHECK_FAILED";
 }  // namespace code
 
 // ---- statuses (Part 0, 0.6) ------------------------------------------------
@@ -166,7 +162,6 @@ struct Baseline {
     std::vector<uint64_t> hashes;        // state hash at the START of each tick of the final run
     std::vector<Sample> samples;         // position / velocity per tick
     std::vector<RandomEntry> randomLog;  // from the verification replay
-    bool stale = false;
 };
 
 // ---- analysis results (Part 2, 2.8 / Analysis 9) ------------------------------
@@ -259,7 +254,6 @@ struct AnalysisData {
     bool wholeClick = false;     // v1 files: true (the press window moved press and release together)
     bool subTickMode = false;    // v2: widths were narrowed below one tick
     uint64_t macroHash = 0;
-    bool stale = false;
     bool incomplete = false;
     std::vector<ClickResult> clicks;
     std::vector<ClusterResult> clusters;

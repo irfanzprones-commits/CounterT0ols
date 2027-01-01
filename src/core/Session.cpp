@@ -316,8 +316,6 @@ void applyEditSideEffects(GdfwrFile& f) {
     f.header.verify = VerifyStatus::NotVerified;  // 3.5: always, after any edit
     f.header.verifyFailTick = -1;
     f.baseline.reset();                            // baseline is deleted
-    if (f.analysis) f.analysis->stale = true;      // saved results become STALE
-    if (f.fw) f.fw->stale = true;                  // (the measurement and its per-click view go stale together)
     f.macro.macroHash = computeMacroHash(f.macro);
 }
 
@@ -424,6 +422,7 @@ void SessionModel::onDeath(int tick) {
     if (state_ != State::Active) return;
     marker(MarkerKind::Death, tick);
     pendingDeath_ = true;
+    deathTick_ = tick;
 }
 
 void SessionModel::onReset(int tickBefore, int tickAfter, bool tickKnown, Hold holdAfter, size_t gameCheckpointCount) {
@@ -526,6 +525,8 @@ void SessionModel::complete(int tick) {
 }
 
 void SessionModel::stop(int tick, EndReason why) {
+    // v0.5.14: stopped while dead: the recording ends before the death, so that the part up to it can be replayed and analysed
+    if (state_ == State::Active && pendingDeath_) tick = std::min(tick, deathTick_ - 1);
     if (state_ == State::Active) endSegment(tick, why);
     if (unfinished()) state_ = State::Partial;
 }

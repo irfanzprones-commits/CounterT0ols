@@ -14,6 +14,7 @@
 #include "core/Metrics.hpp"
 #include "core/Overlay.hpp"
 #include "core/Probe.hpp"
+#include "core/Range.hpp"
 #include "core/Session.hpp"
 #include "core/Trace.hpp"
 #include "core/Util.hpp"
@@ -167,7 +168,7 @@ TEST(edit_rules) {
     f.baseline = Baseline{}; f.baseline->macroHash = h0; f.analysis = AnalysisData{};
     applyEditSideEffects(f);
     CHECK(f.header.edit == EditStatus::Edited); CHECK(f.header.verify == VerifyStatus::NotVerified);
-    CHECK(!f.baseline.has_value()); CHECK(f.analysis->stale);
+    CHECK(!f.baseline.has_value()); CHECK(f.analysis.has_value());   // v0.5.14: the stored result stays usable
     CHECK(restoreEvent(f.macro, 0).ok);
     restoreAll(f.macro); applyEditSideEffects(f);
     CHECK(f.header.edit == EditStatus::Original); CHECK_EQ(f.macro.macroHash, h0);
@@ -256,7 +257,7 @@ TEST(file_roundtrip_and_damage) {
     CHECK(r.ok); CHECK(r.loadWarnings.empty());
     CHECK(r.file.analysis.has_value()); CHECK(r.file.baseline.has_value());
     CHECK_EQ(serialize(r.file), bytes);                       // exact roundtrip
-    CHECK(!r.file.analysis->stale);
+    CHECK(r.file.analysis.has_value());
     // find a section and flip one payload byte
     auto sectionAt = [&](const char* id) { for (size_t i = 0; i + 4 < bytes.size(); i++) if (std::equal(id, id + 4, bytes.begin() + long(i))) return i; return size_t(0); };
     { auto b = bytes; b[sectionAt("MACR") + 14] ^= 0x55; auto x = parse(b.data(), b.size());   // S-2
@@ -267,10 +268,12 @@ TEST(file_roundtrip_and_damage) {
       CHECK(!x.ok); CHECK_EQ(x.errorCode, std::string(code::LoadNeedsNewerMod)); }
     { auto b = bytes; b.resize(b.size() / 2); CHECK(!parse(b.data(), b.size()).ok); }          // truncated
     { std::vector<uint8_t> junk(64, 0x41); CHECK(!parse(junk.data(), junk.size()).ok); }
-    // S-4: macro edited, derived data kept -> STALE (stale rule 2.9)
+    // v0.5.14: a macro that no longer matches its stored result still loads it; the level-lock warnings of older versions are dropped
     GdfwrFile g = f; g.macro.events[0].editedTick += 1;
+    g.header.warnings.push_back({"LEVEL_CHANGED", ""}); g.header.warnings.push_back({"LEVEL_MISMATCH", ""});
     auto gb = serialize(g); auto gr = parse(gb.data(), gb.size());
-    CHECK(gr.ok); CHECK(gr.file.analysis->stale); CHECK(gr.file.baseline->stale);
+    CHECK(gr.ok); CHECK(gr.file.analysis.has_value() && gr.file.baseline.has_value());
+    CHECK(!hasWarning(gr.file, "LEVEL_CHANGED") && !hasWarning(gr.file, "LEVEL_MISMATCH"));
 }
 TEST(level_compare_and_gate) {
     GdfwrFile f = richFile();
@@ -278,23 +281,19 @@ TEST(level_compare_and_gate) {
     CHECK(compareLevel(f.level, true, 4242, 778) == LevelMatch::Changed);
     CHECK(compareLevel(f.level, true, 1, 777) == LevelMatch::Mismatch);
     CHECK(compareLevel(f.level, false, 0, 0) == LevelMatch::NoLevelLoaded);
-    std::vector<Warning> w; applyLevelMatch(f, LevelMatch::Changed, w);
-    CHECK(f.analysis->stale && f.baseline->stale); CHECK_EQ(w[0].code, std::string(code::LevelChanged));
-    CHECK(analysisGate(richFile(), true).empty());
-    CHECK(!analysisGate(richFile(), false).empty());
-    GdfwrFile p = richFile(); p.header.rec = RecStatus::Partial; CHECK(!analysisGate(p, true).empty());   // recorded, never finished: refused
+    CHECK(analysisGate(richFile()).empty());
+    GdfwrFile p = richFile(); p.header.rec = RecStatus::Partial; CHECK(analysisGate(p).empty());          // v0.5.14: a recording that stops before the end is analysed
     GdfwrFile tw = richFile(); tw.header.warnings.push_back({std::string(code::TpsChanged), ""});
-    CHECK(analysisGate(tw, true).empty());                                                               // a TPS warning no longer blocks Analyze: the check replays at 240 TPS and fails by itself if the recording was not
-    GdfwrFile t2 = richFile(); t2.timing.tps = 360; CHECK(!analysisGate(t2, true).empty());                // but a file that says it was recorded at another TPS is still refused
+    CHECK(analysisGate(tw).empty());                                                                     // a TPS warning no longer blocks Analyze: the check replays at 240 TPS and fails by itself if the recording was not
+    GdfwrFile t2 = richFile(); t2.timing.tps = 360; CHECK(!analysisGate(t2).empty());                // but a file that says it was recorded at another TPS is still refused
     // There is no Verify button: the verification is step 1 of Analyze. So an IMPORTED file (PARTIAL until a verification reaches the
     // end of the level, D2) must pass the gate, otherwise nothing could ever verify it.
     GdfwrFile ip = richFile(); ip.header.rec = RecStatus::Partial; ip.header.origin = Origin::Imported;
-    ip.header.verify = VerifyStatus::NotVerified; CHECK(analysisGate(ip, true).empty());
-    ip.header.verify = VerifyStatus::Failed; CHECK(analysisGate(ip, true).empty());                        // a failed import can be tried again
-    CHECK(!analysisGate(ip, false).empty());                                                               // ... but not on another level
-    ip.level.platformer = true; CHECK(!analysisGate(ip, true).empty());                                    // ... and the other gate rules stay
-    GdfwrFile pl = richFile(); pl.level.platformer = true; CHECK(!analysisGate(pl, true).empty());
-    CHECK_EQ(std::string(analysisStateName(f)), "STALE");
+    ip.header.verify = VerifyStatus::NotVerified; CHECK(analysisGate(ip).empty());
+    ip.header.verify = VerifyStatus::Failed; CHECK(analysisGate(ip).empty());                        // a failed import can be tried again
+    ip.level.platformer = true; CHECK(!analysisGate(ip).empty());                                          // ... and the other gate rules stay
+    GdfwrFile pl = richFile(); pl.level.platformer = true; CHECK(!analysisGate(pl).empty());
+    CHECK_EQ(std::string(analysisStateName(f)), "CURRENT");
 }
 TEST(atomic_save_and_names) {
     namespace fs = std::filesystem;
@@ -373,9 +372,8 @@ TEST(import_rules) {
     { SourceMacro m = src(240, {I(10, true), I(20, false)}); m.platformer = true; CHECK_EQ(importMacro(m, impOpt()).errorCode, std::string(code::ImportPlatformer)); }
     { SourceMacro m = src(240, {I(10, true), I(20, false)}); m.startsFromCheckpoint = true; CHECK_EQ(importMacro(m, impOpt()).errorCode, std::string(code::ImportNotFromStart)); }
     { ImportOptions o = impOpt(); o.levelTwoPlayer = false; CHECK_EQ(importMacro(src(240, {I(10, true, true), I(20, false, true)}), o).errorCode, std::string(code::ImportPlayerMismatch)); }
-    { SourceMacro m = src(240, {I(10, true), I(20, false)}); m.levelId = 7;                                // other level: ask first, then flag it
-      auto r = importMacro(m, impOpt()); CHECK(!r.ok); CHECK(r.askLevelMismatch);
-      ImportOptions o = impOpt(); o.acceptLevelMismatch = true; auto r2 = importMacro(m, o); CHECK(r2.ok); CHECK(hasWarning(r2.file, code::LevelMismatch)); }
+    { SourceMacro m = src(240, {I(10, true), I(20, false)}); m.levelId = 7;                                // other level: imported without a question (v0.5.14)
+      auto r = importMacro(m, impOpt()); CHECK(r.ok); CHECK(!hasWarning(r.file, "LEVEL_MISMATCH")); }
     { ImportOptions o = impOpt(); o.haveLoadedLevel = false; CHECK(!importMacro(src(240, {I(10, true), I(20, false)}), o).ok); }
     { ImportOptions o = impOpt(); o.frameOffset = 3; auto r = importMacro(src(240, {I(10, true), I(20, false)}), o); CHECK_EQ(r.file.macro.events[0].editedTick, 13); }
 }
@@ -402,7 +400,7 @@ TEST(gdr2_roundtrip_and_export) {
     auto off = importMacro(p.macro, o); CHECK(off.ok);
     auto b2 = exportGdr2(off.file, 2); CHECK_EQ(rd->parse(b2.data(), b2.size()).macro.inputs[0].frame, p.macro.inputs[0].frame);
     CHECK(!exportLossList(r.file).empty());
-    CHECK(!exportWarnings(r.file, true).empty());
+    CHECK(!exportWarnings(r.file).empty());
     // damaged data never crashes the reader
     for (size_t cut = 0; cut < bytes.size(); cut++) rd->parse(bytes.data(), cut);
     auto h = bytes; h[0] = 'X'; CHECK(detectReader(h.data(), h.size(), ".bin") == nullptr);
@@ -439,9 +437,15 @@ TEST(replay_buckets_and_precision) {
     CHECK(plan.rings[0].bucket == ReplayBucket::W13_24); CHECK(std::abs(plan.rings[0].width - 14.0) < 1e-9);
     CHECK(plan.rings[1].known && !plan.rings[1].press && plan.rings[1].plus);                     // output window with a capped side: "N+"
     CHECK(plan.numbers && plan.note.empty());
-    f.analysis->stale = true;                                                                     // v0.1.3: a STALE analysis no longer blocks the replay ...
-    { auto q = buildReplayPlan(f); CHECK(q.ok); CHECK(!q.numbers); CHECK(!q.note.empty());        // ... it only removes the numbers
-      CHECK_EQ(q.rings.size(), size_t(4)); for (auto& r : q.rings) CHECK(!r.known); }
+    { GdfwrFile n = richFile(); n.header.verify = VerifyStatus::NotVerified;                      // v0.5.14: an unverified file keeps its numbers
+      auto q = buildReplayPlan(n); CHECK(q.ok && q.numbers); CHECK(q.rings[0].known && q.rings[0].window == 14); }
+    { GdfwrFile n = richFile(); CHECK(moveEvent(n.macro, 0, 530).ok); applyEditSideEffects(n);    // a moved click has no number at its new tick; the others keep theirs
+      auto q = buildReplayPlan(n); CHECK(q.ok && q.numbers); CHECK_EQ(q.rings.size(), size_t(4));
+      CHECK(q.rings[0].tick == 530 && !q.rings[0].known);
+      for (size_t i = 1; i < q.rings.size(); i++) CHECK(q.rings[i].known == plan.rings[i].known && q.rings[i].window == plan.rings[i].window); }
+    { GdfwrFile n = richFile(); CHECK(removeClick(n.macro, 0).ok); applyEditSideEffects(n);       // removing a click does not shift the numbers onto the next one
+      auto q = buildReplayPlan(n); CHECK(q.ok && q.numbers); CHECK_EQ(q.rings.size(), size_t(2));
+      CHECK(q.rings[0].known == plan.rings[2].known && q.rings[0].window == plan.rings[2].window && q.rings[0].tick == plan.rings[2].tick); }
     { GdfwrFile n = richFile(); n.analysis.reset(); n.header.verify = VerifyStatus::NotVerified;  // a macro with no analysis and no verification
       auto q = buildReplayPlan(n); CHECK(q.ok); CHECK(!q.numbers); CHECK_EQ(q.rings.size(), size_t(4)); CHECK(q.rings[0].press && q.rings[0].tick == 532); }
     { GdfwrFile n = richFile(); n.header.verify = VerifyStatus::Failed; CHECK(buildReplayPlan(n).ok); CHECK(!buildReplayPlan(n).numbers); }
@@ -1413,7 +1417,7 @@ TEST(analysis_file_roundtrip_and_v1_compat_and_subtick) {
     GdfwrFile f = fileFromActions({{532, 0, 1}, {673, 0, 0}, {783, 0, 1}, {905, 0, 0}}, 1000);
     f.analysis = handBuilt(f);
     auto bytes = serialize(f); auto r = parse(bytes.data(), bytes.size());
-    CHECK(r.ok); CHECK(r.file.analysis.has_value()); CHECK(!r.file.analysis->stale);
+    CHECK(r.ok); CHECK(r.file.analysis.has_value());
     const auto& a = *r.file.analysis; const auto& o = *f.analysis;
     CHECK_EQ(a.reach, 40); CHECK(!a.wholeClick); CHECK_EQ(a.clicks.size(), o.clicks.size());
     CHECK(a.clicks[0].in.edgeEarlyLo == o.clicks[0].in.edgeEarlyLo && a.clicks[0].in.edgeLateHi == o.clicks[0].in.edgeLateHi);
@@ -1428,20 +1432,19 @@ TEST(analysis_file_roundtrip_and_v1_compat_and_subtick) {
     GdfwrFile g = fileFromActions({{532, 0, 1}, {673, 0, 0}, {783, 0, 1}, {905, 0, 0}}, 1000);
     g.analysis = handBuilt(g);
     auto old = serialize(g, 1, 1); auto lr = parse(old.data(), old.size());
-    CHECK(lr.ok); CHECK(lr.file.analysis.has_value()); CHECK(!lr.file.analysis->stale);
+    CHECK(lr.ok); CHECK(lr.file.analysis.has_value());
     const auto& la = *lr.file.analysis;
     CHECK(la.wholeClick); CHECK_EQ(la.reach, la.cap);
     CHECK_EQ(la.clicks[0].in.early, 5); CHECK_EQ(la.clicks[0].in.late, 8);
     CHECK(la.clicks[0].in.edgeEarlyLo == 5.0 && la.clicks[0].in.edgeEarlyHi == 6.0 && la.clicks[0].in.edgeLateHi == 9.0);
     CHECK_EQ(lr.file.macro.events[0].sub, uint16_t(0));
 }
-TEST(a_result_of_the_old_engine_is_stale_on_load) {
+TEST(a_result_of_the_old_engine_is_kept_on_load) {
     GdfwrFile f = fileFromActions({{532, 0, 1}, {673, 0, 0}}, 700);
     f.analysis = handBuilt(f);
     f.analysis->specVersion = "v3-exact-horizon";            // what 0.3.7 wrote
     auto bytes = serialize(f); auto r = parse(bytes.data(), bytes.size());
-    CHECK(r.ok && r.file.analysis.has_value() && r.file.analysis->stale);
-    CHECK(!analysisSpecIsCurrent("v3-exact-horizon") && !analysisSpecIsCurrent("v3-next-click") && analysisSpecIsCurrent(kAnalysisSpec));
+    CHECK(r.ok && r.file.analysis.has_value() && r.file.analysis->specVersion == "v3-exact-horizon");
 }
 TEST(clicks_listing_and_synthetic_last_release) {
     auto acts = makeActions(finalRunEvents(fileFromActions({{100, 0, 1}, {200, 0, 0}, {300, 0, 1}, {301, 0, 0}, {50, 1, 1}, {60, 1, 0}}, 400).macro));
@@ -2496,4 +2499,53 @@ TEST(precision_meter_equals_the_sum_over_every_window) {
     }
     m.clear();
     CHECK(m.value(ticks) == 0.0);
+}
+
+// ---- v0.5.14: a partial recording and "Analyze from % / up to %" -------------------------------------------------------------------------------------------
+TEST(a_recording_stopped_before_the_level_end_ends_one_step_before_stop) {
+    GdfwrFile f = fileFromActions({{100, 0, 1}, {140, 0, 0}}, 400);
+    CHECK_EQ(recordedSegmentEnd(f), kNoSegmentEnd);                 // completed: the level end is the end
+    f.header.rec = RecStatus::Partial;
+    CHECK_EQ(recordedSegmentEnd(f), 399);
+    f.header.origin = Origin::Imported;                             // an import says nothing about where its run ended
+    CHECK_EQ(recordedSegmentEnd(f), kNoSegmentEnd);
+}
+
+TEST(analysis_range_is_read_from_the_percent_of_the_real_playback) {
+    GdfwrFile f = fileFromActions({{100, 0, 1}, {140, 0, 0}, {700, 0, 1}, {720, 0, 0}}, 1000);
+    RealTrace tr;
+    tr.notePercent(5, 1.f);
+    CHECK(tr.percent.empty());                                      // not recording: nothing is noted
+    tr.begin(f.macro.macroHash, 4242, "Test Level", 4);
+    for (int t = 0; t < 900; t++) { tr.endCall(tr.beginCall(t, double(t), 1.f / 240.f, 1.f, 0, Sample{}), double(t) + 1.0); tr.notePercent(t, float(t) / 10.f); }
+    tr.finish(TraceEnd::Completed);
+
+    AnalysisRange r = analysisRange(f, nullptr, 0.0, 100.0);         // the defaults need no playback
+    CHECK(r.error.empty() && !r.bounded() && r.startTick == 0);
+    r = analysisRange(f, &tr, 35.0, 68.0);
+    CHECK(r.error.empty() && r.bounded());
+    CHECK_EQ(r.startTick, 350);
+    CHECK_EQ(r.endTick, 680);
+    CHECK(!analysisRange(f, nullptr, 35.0, 100.0).error.empty());    // a percent needs a playback
+    CHECK(!analysisRange(f, &tr, 68.0, 35.0).error.empty());         // start after end
+    CHECK(!analysisRange(f, &tr, 95.0, 100.0).error.empty());        // the playback never got there
+    CHECK(!analysisRange(f, &tr, 0.0, 95.0).bounded());              // an end it never reached cuts nothing
+    GdfwrFile edited = f; edited.macro.events[0].editedTick = 101;
+    CHECK(!analysisRange(edited, &tr, 35.0, 100.0).error.empty());   // the playback is of another macro
+    f.header.rec = RecStatus::Partial; f.level.endTick = 500;        // the earlier of the two ends counts
+    CHECK_EQ(analysisRange(f, &tr, 0.0, 68.0).endTick, 499);
+    CHECK_EQ(analysisRange(f, &tr, 0.0, 30.0).endTick, 300);
+    CHECK_EQ(eventsUpTo(finalRunEvents(f.macro), 499).size(), size_t(2));
+    CHECK_EQ(eventsUpTo(finalRunEvents(f.macro), 700).size(), size_t(3));
+}
+
+TEST(a_recording_stopped_while_dead_ends_before_the_death) {
+    SessionModel s; s.begin(cfg(), 0, {0, 0});
+    s.onButton(0, true, 100, "keyboard"); s.onButton(0, false, 150, "keyboard");
+    s.onDeath(500);
+    s.stop(530);                                                     // Stop pressed a moment after the death
+    GdfwrFile f = s.finish("2.2081");
+    CHECK(f.header.rec == RecStatus::Partial);
+    CHECK_EQ(f.level.endTick, 499);
+    CHECK_EQ(recordedSegmentEnd(f), 498);
 }

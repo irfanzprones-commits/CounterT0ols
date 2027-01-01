@@ -90,7 +90,6 @@ std::vector<RecordingInfo> scanRecordings(const std::filesystem::path& dir, cons
         if (r.readable) {
             r.createdUtc = s.createdUtc;
             r.windows = s.windows;
-            r.stale = s.stale;
         }
         out.push_back(std::move(r));
     }

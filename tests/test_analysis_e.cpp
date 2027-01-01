@@ -552,6 +552,20 @@ TEST(a_death_ends_a_window_far_later_only_beyond_the_limit_counted_from_the_last
     CHECK(!w.blockerAt(-2).later);
 }
 
+TEST(an_orb_launch_onto_spikes_up_to_one_second_later_is_the_clicks_own_under_the_tap_rule) {
+    WindowRecord w;
+    w.tick = 100; w.seq = 7;
+    w.samples.push_back(handSample(3, Verdict::Death, 103 + 200));
+    w.samples.push_back(handSample(4, Verdict::Death, 104 + 241));
+    ResultStore r;
+    CHECK_EQ(r.laterLimit(w), kLaterLimitTicks);
+    CHECK(w.blockerAt(3, r.laterLimit(w)).later);                    // not a tap input: the old limit
+    r.tapSeqs = {7};
+    CHECK_EQ(r.laterLimit(w), 240);
+    CHECK(!w.blockerAt(3, r.laterLimit(w)).later);
+    CHECK(w.blockerAt(4, r.laterLimit(w)).later);                    // beyond one second it is still "later"
+}
+
 TEST(the_ends_of_the_headline_window_of_a_press_that_waits_are_counted_from_its_action_time) {
     // the recorded press (tick 100) acts at tick 104: offsets up to +4 all act at 104 (they wait in the buffer), later ones act at once.
     // Effective window -8..+5; raw window 0..1, counted from the action time (offsets +4..+5).

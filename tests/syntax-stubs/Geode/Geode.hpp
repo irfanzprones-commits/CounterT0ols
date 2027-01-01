@@ -203,7 +203,7 @@ public:
         return m;
     }
     static std::map<std::string, bool>& stubBools() {   // v0.3.0: the defaults of mod.json (a setting that is not listed is false)
-        static std::map<std::string, bool> m{{"count-untrusted-recording", true}, {"fast-converge", true}, {"trace-playback", true}, {"silent-step-fix", true}, {"ask-before-reanalyze", true}, {"probe-enabled", true}, {"silent-use-adopted", true}, {"silent-anticheat-verify", true}, {"fw-accept-transient", true}, {"analysis-turbo-frames", true}};
+        static std::map<std::string, bool> m{{"count-untrusted-recording", true}, {"fast-converge", true}, {"trace-playback", true}, {"silent-step-fix", true}, {"probe-enabled", true}, {"silent-use-adopted", true}, {"silent-anticheat-verify", true}, {"fw-accept-transient", true}, {"analysis-turbo-frames", true}};
         return m;
     }
     static std::map<std::string, std::string>& stubStrings() {   // v0.3.3: string settings (a setting that is not listed is "")
@@ -484,6 +484,8 @@ public:
     bool stubTestModeSeen = false;              // v0.5.9: test mode as the game saw it in the last levelComplete / destroyPlayer
     int stubNewBests = 0;
     void showNewBest(bool, int, int, bool, bool, bool) { stubNewBests++; }
+    float stubPercent = 0.f;                    // v0.5.14: what getCurrentPercent() says
+    float getCurrentPercent() { return stubPercent; }
     virtual void levelComplete() { stubTestModeSeen = m_isTestMode; }
     virtual void destroyPlayer(PlayerObject*, GameObject*) { stubTestModeSeen = m_isTestMode; }
     virtual void storeCheckpoint(CheckpointObject*) {}

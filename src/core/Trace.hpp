@@ -44,7 +44,7 @@ struct TraceCall {
     uint8_t flags = 0;         // TraceFlag
     Sample s;                  // x / y / yVel of both players at the start of the call, BEFORE the inputs of this tick
 };
-enum class TraceEnd : uint8_t { Running = 0, Completed, Died, Left, Analyze };
+enum class TraceEnd : uint8_t { Running = 0, Completed, Died, Left, Analyze, SegmentEnd };   // SegmentEnd: a partial recording was played to its end
 const char* traceEndText(TraceEnd e);   // "the level was completed" ...
 
 struct RealTrace {
@@ -52,12 +52,20 @@ struct RealTrace {
     bool truncated = false;            // kTraceMaxCalls reached: the rest of the playback is not in the trace
     TraceEnd end = TraceEnd::Running;
     uint64_t macroHash = 0;            // computeMacroHash of the macro that was played
-    int64_t levelId = 0;
+    int64_t levelId = 0;               // of the level it was PLAYED on (v0.5.14: a macro may be played on another level than it was recorded on)
+    uint64_t levelHash = 0;            // v0.5.14: and of that level's data (editor levels all have the id 0); 0 = not known
     std::string levelName;
     size_t events = 0;                 // inputs in the replay's event list
     uint32_t frame = 0;                // display frames since the trace began
     std::vector<float> frameDt;        // seconds of each display frame
     std::vector<TraceCall> calls;
+    // v0.5.14: the level percent the game showed at each tick (-1 = no call saw it): "Analyze from % / up to %" are read from it (core/Range.hpp).
+    std::vector<float> percent;
+    void notePercent(int tick, float p) {
+        if (!recording || tick < 0 || tick > kTraceMaxTick) return;
+        if (size_t(tick) >= percent.size()) percent.resize(size_t(tick) + 1, -1.f);
+        if (percent[size_t(tick)] < 0.f) percent[size_t(tick)] = p;
+    }
     // v0.3.7: button changes that the game applied DURING the playback and that the mod did not feed (tick, down). Only the first kForeignKeep are kept.
     static constexpr size_t kForeignKeep = 16;
     std::vector<std::pair<int32_t, bool>> foreign;

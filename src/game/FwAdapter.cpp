@@ -235,7 +235,9 @@ gdfwr::fw::TrialReport RealEngineSimulator::finish(gdfwr::fw::TrialRequest const
     }
     if (rq.wantEndState) r.endState = stateHash(m_pl);
     // v0.5.9-alpha.3: only the unchanged macro becomes what later runs are compared with, never the dead-click proof (also a run from 0%)
-    if (rq.fromLevelStart && r.end == gdfwr::fw::Termination::LevelEnd && rq.inputs &&
+    const bool reachedEnd = r.end == gdfwr::fw::Termination::LevelEnd ||
+                            (rq.toSegmentEnd && r.end == gdfwr::fw::Termination::Horizon && r.endTick == rq.horizonTick);   // v0.5.14
+    if (rq.fromLevelStart && reachedEnd && rq.inputs &&
         (m_refHashes.empty() || gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs) == INT_MAX)) {
         m_refHashes = r.hashes;
         m_refInputs = *rq.inputs;
@@ -243,14 +245,14 @@ gdfwr::fw::TrialReport RealEngineSimulator::finish(gdfwr::fw::TrialRequest const
     m_a = Active{};
     S.feed = SimFeed{};   // v0.4.9
     // a run that kept a full trace (a baseline replay or a canary) is the one the comparison with the real playback is about
-    if (rq.wantTrace && rq.toCompletion && rq.startTick == 0) {
+    if (rq.wantTrace && rq.wholeRun() && rq.startTick == 0) {
         m_facts.samples = r.samples;
         m_facts.died = r.end == gdfwr::fw::Termination::Died;
         m_facts.deathTick = r.deathTick;
         m_facts.hasDeathSample = m_facts.died && !r.samples.empty();
         if (m_facts.hasDeathSample) m_facts.deathSample = r.samples.back();
         m_facts.killer = r.killer;
-        m_facts.endTick = r.end == gdfwr::fw::Termination::LevelEnd ? r.endTick : -1;
+        m_facts.endTick = reachedEnd ? r.endTick : -1;
         m_facts.stepStats = S.stepStats;
         m_facts.simCalls = S.simCalls;
         m_facts.setup = m_env.setup;
@@ -280,7 +282,7 @@ void RealEngineSimulator::useFrameShape(bool on, bool gameClock) {
 namespace {
 // v0.5.10: the hidden state (a heap allocation and many reads on EVERY tick) only goes into the reports about a run from the level start (finish(): SilentRunFacts, and the
 // baseline record). A checkpoint's proof run and a dash check also keep a trace, and nothing reads the hidden state of those.
-bool hiddenIsRead(gdfwr::fw::TrialRequest const& rq) { return rq.startTick == 0 && (rq.toCompletion || rq.fromLevelStart); }
+bool hiddenIsRead(gdfwr::fw::TrialRequest const& rq) { return rq.startTick == 0 && (rq.wholeRun() || rq.fromLevelStart); }
 std::string frameInexactText(int tick, int n, int steps, double adv) {
     char b[520];
     std::snprintf(b, sizeof b,

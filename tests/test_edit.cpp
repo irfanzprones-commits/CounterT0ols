@@ -328,7 +328,7 @@ TEST(scan_reads_header_and_analysis_only) {
     auto f = fileFromInputs(threeJumps(), 450);
     f.header.createdUtc = 1700000000;
     writeBytes(d / "plain.gdfwr", serialize(f));
-    AnalysisData a; a.counters.b1 = 2; a.counters.b5_6 = 3; a.counters.nPlus = 1; a.counters.random = 7; a.stale = true;
+    AnalysisData a; a.counters.b1 = 2; a.counters.b5_6 = 3; a.counters.nPlus = 1; a.counters.random = 7;
     f.analysis = a;
     f.baseline = Baseline{};   // a section in front of ANAL: it must be skipped
     writeBytes(d / "measured.gdfwr", serialize(f));
@@ -339,7 +339,7 @@ TEST(scan_reads_header_and_analysis_only) {
     CHECK_EQ(list.size(), size_t(3));
     for (const auto& r : list) {
         if (r.name == "plain") CHECK(r.readable && r.windows == -1 && r.createdUtc == 1700000000);
-        if (r.name == "measured") CHECK(r.readable && r.windows == 6 && r.stale);
+        if (r.name == "measured") CHECK(r.readable && r.windows == 6);
         if (r.name == "junk") CHECK(!r.readable);
     }
     // an unchanged file is taken from the last list, not read again

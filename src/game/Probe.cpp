@@ -544,7 +544,8 @@ void probeRealArm() {
     }
     S.probe.armed = true;
     S.probe.macroHash = gdfwr::computeMacroHash(S.file->macro);
-    S.probe.levelId = S.file->level.levelId;
+    auto* played = PlayLayer::get();   // v0.5.14: the level that is played, not the one the macro was recorded on
+    S.probe.levelId = played && played->m_level ? int64_t(played->m_level->m_levelID.value()) : S.file->level.levelId;
     S.probe.firstInput = first;
     probeWindow(first, S.probe.from, S.probe.to);
     PR_APPEND(S.probe.text, "Recorder of the REAL playback: first input at tick %d, window of ticks %d to %d (the ticks before a death are kept as well).\n", first, S.probe.from, S.probe.to);

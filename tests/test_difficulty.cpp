@@ -116,7 +116,7 @@ TEST(a_level_without_rated_windows_reads_zero) {
     CHECK(wide.percent(500) == 0.0 && wide.percent(1000, true) == 0.0);
     CHECK_EQ(difficultyText(wide.percent(1000)), std::string("0.00%"));
     GdfwrFile noNumbers = level({{100, 2}});
-    noNumbers.analysis->stale = true;                                          // a stale analysis has no numbers
+    noNumbers.header.verify = VerifyStatus::Failed;                            // a macro that failed verification has no numbers
     CHECK(curveOf(noNumbers).total() == 0.0);
 }
 
@@ -214,11 +214,11 @@ TEST(export_has_the_total_the_weight_and_the_cumulative_percent) {
     CHECK_EQ(last, std::string("100.0000"));
 }
 
-TEST(export_without_a_difficulty_is_unchanged_and_stale_numbers_weigh_nothing) {
+TEST(export_without_a_difficulty_is_unchanged_and_failed_numbers_weigh_nothing) {
     Measured m = measureToy();
     CHECK(fw::toJson(m.res).find("cumulativeDifficultyPct") == std::string::npos && fw::toJson(m.res).find("totalDifficultyWeight") == std::string::npos);
     CHECK(fw::toCsv(m.res).find("cumulativeDifficultyPct") == std::string::npos);
-    m.file.analysis->stale = true;
+    m.file.header.verify = VerifyStatus::Failed;
     const fw::ExportDifficulty d = exportDifficulty(m.file, {});
     CHECK(d.totalWeight == 0.0);
     for (double p : d.cumulativePct) CHECK(p == 0.0);

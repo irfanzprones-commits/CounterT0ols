@@ -3,6 +3,12 @@ sup!
 Target: **Geometry Dash 2.2091**, **Geode SDK 6.2.0** (as `mod.json` requires; Geode CLI 4.0.0 or newer). Language: C++23.
 Concept and specification: the owner. Specification review and this implementation: Claude.
 
+## What changed in 0.5.14
+**Not run in Geometry Dash.**
+- **Part of a level.** Stop a recording anywhere: Replay and Analyze work up to that point. The settings "Analyze from %" and "Analyze up to %" narrow an analysis further (press Replay first: the percents are read from it).
+- **No level or stale locks.** A macro can be replayed and analysed on any open level, and stored results are no longer marked stale. A Replay is proof only for the level it ran on.
+- **Orb clicks:** a death up to 240 ticks later counts as the click's own. Limits of all three: `changelog.md`, "0.5.14".
+
 ## Long levels (0.5.12)
 - A run of a moved click stops as soon as it is back on the verified run ("Rejoin length"), and is never followed more than "Lookahead after a moved click" (3 s) past the click.
 - **A death later than the lookahead is not seen.** Set "How far a shifted click is followed" to thorough to check a window that matters.
@@ -30,7 +36,7 @@ Before publishing, change `id` and `developer` in `mod.json` (`yourname.gdfwr`).
 | Part | Code | Status |
 |---|---|---|
 | Recording model, segments, bookmarks, final run, junction rule, validation, click edits (Part 1) | `src/core/Session.*` | **Compiled and unit-tested** (271 checks, also under ASan/UBSan) |
-| `.gdfwr` file: sections, CRC32, stale rule, damaged / newer file, atomic save + `.bak` (Parts 2, 8.4, 8.5) | `src/core/FileIO.*` | **Compiled and unit-tested**, parsers fuzzed with 20 000 mutated files |
+| `.gdfwr` file: sections, CRC32, damaged / newer file, atomic save + `.bak` (Parts 2, 8.4, 8.5) | `src/core/FileIO.*` | **Compiled and unit-tested**, parsers fuzzed with 20 000 mutated files |
 | **Analysis library** (0.4.0, linked window rule 0.4.1, tap rule 0.4.2, killer notes 0.4.3, probe decisions 0.4.4, wave rule 0.4.6): baseline gate, window search (gaps, limits, raw vs effective, linked or strict clicks, tap presses alone), dead clicks, statuses, what ended each window, canaries, result model + file section + JSON/CSV | `src/analysis/*` | **Compiled and unit-tested** against a toy game (with a toy wave) and an exhaustive oracle (109 tests, also under ASan/UBSan; `tests/mutation_check.py` has 135 deliberate regressions: the 42 that are not about the analysis library were run against 0.4.4 and are all caught; the other 93 were last run at 0.4.3, where 115 of 115 were caught, and their code and tests have not changed). The toy proves the LOGIC, not Geometry Dash. |
 | Per-click view of a result, real-playback gate, `FWAN` file section, window files (JSON/CSV), counters, rings plan | `src/core/FwView.*`, `Original.*`, `Analysis.*`, `FileIO.*`, `Metrics.*` | **Compiled and unit-tested** (29 integration tests) |
 | Import / export: GDR2 reader + writer; GDR JSON, Silicate 3, xdBot CML v7 readers; cleaning rules, loss list (Part 8.6, 8.7) | `src/core/Formats.*`, `Readers.*`, `Inflate.*` | **Compiled and unit-tested** (I-2, I-3, I-4 style cases, real sample files in `tests/data`); import not yet run in the game |
@@ -185,7 +191,7 @@ The old risk (restoring game states with practice checkpoints) is gone: every ru
 **Not run in Geometry Dash.** Cause, fix and limits: `changelog.md`, "0.4.1"; evidence and open gaps: `docs/ANALYSIS_STATUS.md`. Short version:
 - **Why it read 1.** 0.4.0 moved one click and kept every later click where it was recorded. In a wave / ship / UFO a click that is late with an unchanged release leaves the player off its line for the rest of the section, so the window of a click was about half of the tightest room anywhere LATER in the section, not the room around the click.
 - **The linked rule (setting `fw-window-model`, default `linked`).** The click and the next click of the same player (a press and its release, a release and the next press) move together, so the time between them stays what was played. `strict` gives the rule of 0.4.0 back. The last click of a player, a click before a synthetic release and a press that waits in the input buffer are measured alone (the result says so). Results of the two rules are never mixed.
-- **Every window says what ended it.** A death far later in the level (more than 120 ticks after the click) is not an edge of the click: that side shows `N+` and the click the flag `LATER-LIMIT`, and such a click is never `FRAME-PERFECT`.
+- **Every window says what ended it.** A death far later in the level (more than 120 ticks after the click, or 240 ticks for a tap or orb click measured with the tap rule) is not an edge of the click: that side shows `N+` and the click the flag `LATER-LIMIT`, and such a click is never `FRAME-PERFECT`.
 - **Window files.** After each analysis `<Level>_<date>_<time>_windows.json` and `..._windows.csv` are written next to the recordings (for both ends of every window: what failed there, the death tick, and how many ticks after the click).
 - **Not known.** Whether the linked rule is what NaN's numbers mean needs the game: compare the rings with his 10, 5, 5, 6, 6. If they do not match, set `fw-window-model` to `strict`, and send the CSV. Speed is unchanged.
 
@@ -214,7 +220,7 @@ The old risk (restoring game states with practice checkpoints) is gone: every ru
 See `changelog.md` for the details. Short version:
 - **Result / failure popups** no longer run off the screen (Geode 6 changed what a `ScrollLayer` position means), are a little smaller, wrap to their real width, and have a **Copy log** button.
 - **The cursor** is shown in every popup of the mod (it is hidden while a level runs, and Analyze runs on a running level).
-- **Continue Rec** continues a recording that was stopped in the middle of the level; **Analyze again?** protects an up-to-date result.
+- **Continue Rec** continues a recording that was stopped in the middle of the level; **Analyze again?** protects an up-to-date result (removed in 0.5.14).
 - **Rings** are the picture of the ring (`resources/ring-tint.png`, tinted per window; setting `ring-style`), not a thin circle.
 - **Experiment:** `silent-practice-off` makes the silent replay run in the same mode as Replay (Practice Mode off).
 - Not changed: the silent replay itself. If Analyze still dies where Replay passes, send the text of the "Silent replay failed" popup (Copy log).
@@ -241,7 +247,7 @@ Measurement only: nothing about the silent replay is changed, no click is moved.
 
 **How to run it in the game (about two minutes):**
 1. Open the level the macro was recorded on. Do not change your usual setup for this test, but note which other mods are on (click between frames, TPS bypass, noclip, speedhack ...): it is part of the evidence.
-2. Pause > the round green "FW" button. The panel line "Level:" must show the level without `LEVEL_MISMATCH`. If the macro is not open, press "Load" and choose the `.gdfwr` file.
+2. Pause > the round green "FW" button. If the macro is not open, press "Load" and choose the `.gdfwr` file.
 3. Press "Replay". Let the macro play without touching anything, until the level is complete (the recording and the normal playback pass it, so it should). Do not restart in between. If it dies somewhere, that is also worth knowing: say where.
 4. When the end screen appears, restart the level, pause, "FW" > "Analyze". Analyze 1/2 replays the macro silently. When it dies you get the popup "Silent replay failed": scroll it, take a screenshot, press "No" (nothing is changed). If the silent replay does not die, the same report is at the top of the result screen after the analysis.
 5. Send back: the lines of the newest Geode log (`geode/logs`) that contain `GDFWR-TRACE` or `GDFWR:`, the screenshot, the `.gdfwr` file, and (optional) the two `..._trace-*.csv` files from the `gdfwr` recordings folder. Also say which other mods are on (click between frames, TPS bypass, noclip, speedhack...).

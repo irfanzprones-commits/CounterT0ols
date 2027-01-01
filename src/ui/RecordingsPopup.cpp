@@ -181,7 +181,7 @@ protected:
                 r.name->limitLabelWidth(m_width * 0.41f, 0.6f * font::chat(), 0.2f * font::chat());
                 r.date->setString(dateText(f.createdUtc).c_str());
                 r.date->limitLabelWidth(m_width * 0.18f, 0.55f * font::chat(), 0.2f * font::chat());
-                const std::string n = !f.readable ? "?" : f.windows < 0 ? "-" : std::to_string(f.windows) + (f.stale ? " (stale)" : "");
+                const std::string n = !f.readable ? "?" : f.windows < 0 ? "-" : std::to_string(f.windows);
                 r.count->setString(n.c_str());
                 r.load->setVisible(true);
                 r.load->setEnabled(true);

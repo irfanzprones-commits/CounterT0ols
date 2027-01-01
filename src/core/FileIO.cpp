@@ -118,7 +118,7 @@ std::vector<uint8_t> macroPayload(const Macro& m, uint16_t ver) {
 }
 std::vector<uint8_t> basePayload(const Baseline& b) {
     ByteWriter w;
-    w.u64(b.macroHash); w.f64(b.epsilon); w.u8(b.stale);
+    w.u64(b.macroHash); w.f64(b.epsilon); w.u8(0);   // (was the stale mark, removed in 0.5.14: the byte stays for the file layout)
     w.u32(uint32_t(b.hashes.size()));
     for (auto h : b.hashes) w.u64(h);
     w.u32(uint32_t(b.samples.size()));
@@ -130,7 +130,7 @@ std::vector<uint8_t> analPayload(const AnalysisData& a, uint16_t ver) {
     ByteWriter w;
     w.str(a.specVersion); w.str(a.modVersion); w.i32(a.cap); w.i32(a.fullScanTop); w.f64(a.epsilon); w.i32(a.tps);
     if (ver >= 2) { w.i32(a.reach); w.u8(uint8_t(a.wholeClick | (a.subTickMode << 1))); }
-    w.u64(a.macroHash); w.u8(uint8_t(a.stale | (a.incomplete << 1)));
+    w.u64(a.macroHash); w.u8(uint8_t(a.incomplete << 1));   // bit 0 was the stale mark (removed in 0.5.14)
     w.u32(uint32_t(a.clicks.size()));
     for (const auto& c : a.clicks) {
         w.u32(c.index); w.u8(c.player); w.i32(c.press); w.i32(c.release); w.u32(c.flags);
@@ -234,7 +234,7 @@ bool readMacro(ByteReader& r, Macro& m, uint16_t ver) {
     return true;
 }
 bool readBase(ByteReader& r, Baseline& b) {
-    b.macroHash = r.u64(); b.epsilon = r.f64(); b.stale = r.u8();
+    b.macroHash = r.u64(); b.epsilon = r.f64(); r.u8();   // the old stale mark is ignored
     uint32_t n = r.count(8);
     for (uint32_t i = 0; i < n && r.ok(); i++) b.hashes.push_back(r.u64());
     n = r.count(24);
@@ -248,9 +248,7 @@ bool readAnal(ByteReader& r, AnalysisData& a, uint16_t ver) {
     else { a.reach = a.cap; a.wholeClick = true; a.subTickMode = false; }   // v1 windows moved press and release together
     a.macroHash = r.u64();
     uint8_t f = r.u8();
-    a.stale = f & 1; a.incomplete = f & 2;
-    // v0.3.7: a result measured with an older rule (a shifted click only had to survive to the next click) is never CURRENT: it can read too wide.
-    if (!analysisSpecIsCurrent(a.specVersion)) a.stale = true;
+    a.incomplete = f & 2;   // bit 0 (the stale mark of earlier versions) is ignored
     uint32_t n = r.count(40);
     for (uint32_t i = 0; i < n && r.ok(); i++) {
         ClickResult c;
@@ -365,21 +363,24 @@ LoadResult parse(const uint8_t* data, size_t n) {
     }
     if (!haveLevel || !haveTime || !haveMacro) return damaged("missing section");
 
-    // stale rule (Part 2, 2.9)
+    // files saved by earlier versions may carry level warnings: they are not shown any more
+    std::erase_if(f.header.warnings, [](const Warning& w) { return w.code == "LEVEL_MISMATCH" || w.code == "LEVEL_CHANGED"; });
+
+    // 0.5.14: a stored result stays usable whatever changed since it was made (there is no stale mark)
     uint64_t h = computeMacroHash(f.macro);
-    if (f.baseline && f.baseline->macroHash != h) f.baseline->stale = true;
-    if (f.analysis && f.analysis->macroHash != h) f.analysis->stale = true;
-    if (f.fw && f.fw->header.macroHash != h) f.fw->stale = true;
     f.macro.macroHash = h;
     // The per-click view (ANAL) is derived from the measurement (FWAN). If only the view was lost, the measurement is still inspectable: rebuild the view.
-    if (f.fw && !f.analysis && f.fw->header.macroHash == h && f.fw->inputs.size() == finalRunEvents(f.macro).size()) {
+    // (v0.5.14: a result of a segment holds the inputs up to its end only, which are the first ones of the macro)
+    if (f.fw && !f.analysis && f.fw->header.macroHash == h && f.fw->inputs.size() <= finalRunEvents(f.macro).size()) {
         ViewOptions vo;
         vo.macroHash = h;
         vo.globalFlags = f.header.edit == EditStatus::Edited ? ClickFlag::Edited : 0;
-        f.analysis = makeLegacyView(*f.fw, makeActions(finalRunEvents(f.macro)), vo);
+        auto events = finalRunEvents(f.macro);
+        events.resize(f.fw->inputs.size());
+        f.analysis = makeLegacyView(*f.fw, makeActions(events), vo);
         res.loadWarnings.push_back({std::string(code::FwViewRebuilt), "the per-click view was rebuilt from the stored measurement"});
     }
-    if (f.fw && f.analysis && !f.fw->stale && !f.analysis->stale) annotateTimeWarp(*f.analysis, *f.fw);   // v0.5.2: the real-time widths are not in the view section
+    if (f.fw && f.analysis) annotateTimeWarp(*f.analysis, *f.fw);   // v0.5.2: the real-time widths are not in the view section
     res.file = std::move(f);
     res.ok = true;
     return res;
@@ -418,7 +419,6 @@ bool readFileSummary(const std::filesystem::path& path, FileSummary& out) {
                 if (readAnal(r, a, ver)) {
                     const auto& k = a.counters;
                     out.windows = k.b1 + k.b2 + k.b3 + k.b4 + k.b5_6 + k.b7_10 + k.b11_24 + k.b25p + k.nPlus + k.clamp;
-                    out.stale = a.stale;
                 }
             }
             break;
@@ -432,17 +432,6 @@ LevelMatch compareLevel(const LevelInfo& inFile, bool haveLoadedLevel, int64_t l
     if (!haveLoadedLevel) return LevelMatch::NoLevelLoaded;
     if (inFile.levelId != loadedId) return LevelMatch::Mismatch;
     return inFile.dataHash == loadedHash ? LevelMatch::Same : LevelMatch::Changed;
-}
-
-void applyLevelMatch(GdfwrFile& f, LevelMatch m, std::vector<Warning>& out) {
-    if (m == LevelMatch::Changed) {
-        out.push_back({std::string(code::LevelChanged), "same level ID, different level data"});
-        if (f.baseline) f.baseline->stale = true;
-        if (f.analysis) f.analysis->stale = true;
-        if (f.fw) f.fw->stale = true;
-    } else if (m == LevelMatch::Mismatch) {
-        out.push_back({std::string(code::LevelMismatch), "the file belongs to a different level"});
-    }
 }
 
 bool readWholeFile(const std::filesystem::path& path, std::vector<uint8_t>& out) {
@@ -531,25 +520,20 @@ bool hasWarning(const GdfwrFile& f, std::string_view c) {
     return std::any_of(f.header.warnings.begin(), f.header.warnings.end(), [&](const Warning& w) { return w.code == c; });
 }
 
-std::string analysisGate(const GdfwrFile& f, bool levelMatches) {
+std::string analysisGate(const GdfwrFile& f) {
     if (f.level.platformer) return "Platformer levels are not supported.";
     if (f.timing.tps != kTps) return "Analysis needs 240 TPS.";
     // TPS_CHANGED is only a warning now: the first step of Analyze replays the macro at 240 TPS, and a macro that was recorded at another
     // TPS does not survive that replay (the check says so). Refusing here blocked recordings on a detector that can be wrong.
     if (!f.macro.finalRun.exists) return "The recording has no final run.";
-    // An imported macro stays PARTIAL until a verification reaches the end of the level (D2). That verification is step 1 of
-    // Analyze (there is no separate Verify button), so Analyze must accept an imported PARTIAL file. A recorded PARTIAL file
-    // (the player did not finish the level) is still refused: it has no run to the end to verify.
-    bool importAwaitingVerification = f.header.origin == Origin::Imported && f.header.rec == RecStatus::Partial;
-    if (f.header.rec != RecStatus::Completed && !importAwaitingVerification) return "Analysis needs a completed run.";
+    // 0.5.14: a recording that was stopped before the end of the level is analysed up to where it stopped (analysis/Segment), so PARTIAL is not a refusal.
     if (!validateEvents(finalRunEvents(f.macro)).ok) return "The event sequence is invalid. Fix it first.";
-    if (!levelMatches) return "The file belongs to a different level (LEVEL_MISMATCH).";
     return {};
 }
 
 const char* analysisStateName(const GdfwrFile& f) {
     if (!f.analysis) return "NONE";
-    return f.analysis->stale ? "STALE" : "CURRENT";
+    return "CURRENT";
 }
 
 }  // namespace gdfwr

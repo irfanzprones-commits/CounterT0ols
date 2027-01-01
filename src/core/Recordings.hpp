@@ -13,7 +13,6 @@ struct RecordingInfo {
     bool readable = false;       // the header could be read
     int64_t createdUtc = 0;
     int windows = -1;            // counted frame windows of the stored analysis; -1 = none
-    bool stale = false;
     uintmax_t size = 0;                              // with `modified`: has the file changed since the last scan?
     std::filesystem::file_time_type modified{};
 };

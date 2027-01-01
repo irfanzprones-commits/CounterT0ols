@@ -90,7 +90,7 @@ struct FakeGame : PlayLayer {
         m_player1 = &p1;
         m_checkpointArray = &checkpoints;
         m_endPortal = &portal;
-        m_level = &level; level.m_levelName = "Fake";
+        m_level = &level; level.m_levelName = "Fake"; level.m_levelID = 4242;   // the level the test documents were recorded on
         portal.setPositionX(portalX);
         PlayLayer::current() = this;
         m_started = true;
@@ -605,7 +605,8 @@ static std::filesystem::path scratchDir(char const* name);
 static GdfwrFile jobFile(int endTick) {
     GdfwrFile f;
     f.header.rec = RecStatus::Completed; f.header.verify = VerifyStatus::Verified; f.header.modVersion = "test";
-    f.level.levelId = 4242; f.level.name = "Fake"; f.level.dataHash = 777; f.level.endTick = endTick;
+    GJGameLevel same; same.m_levelID = 4242;
+    f.level.levelId = 4242; f.level.name = "Fake"; f.level.dataHash = G::levelHash(&same); f.level.endTick = endTick;
     Segment sg; sg.id = 0; sg.endTick = endTick; sg.endReason = EndReason::Completion;
     f.macro.segments.push_back(sg);
     for (auto a : std::vector<std::array<int, 3>>{{5, 0, 1}, {9, 0, 0}}) {
@@ -1139,7 +1140,7 @@ static void testProbeRealRecorderKeepsItsWindowAndTheTicksBeforeADeath() {
     ev.editedTick = 100;
     S.replay.events = {ev};
     G::probeRealArm();
-    CHECK(S.probe.armed && S.probe.firstInput == 100 && S.probe.from == 96 && S.probe.to == 145 && S.probe.levelId == 77);
+    CHECK(S.probe.armed && S.probe.firstInput == 100 && S.probe.from == 96 && S.probe.to == 145 && S.probe.levelId == 4242);   // v0.5.14: the level that is OPEN, not the document's
     CHECK(has(S.probe.text, "first input at tick 100, window of ticks 96 to 145"));
     S.probe.adopted = 6;
     G::probeRealArm();                                                      // re-arming starts the text again, but the adopted silent set-up is not about this playback
@@ -1400,7 +1401,7 @@ static void testSimulatedRestartsAndTheFinalRestartAreNotAttempts() {
 #endif
 }
 static void testTheGameLockAppliesAnAdoptedSetUpAndTheSetUpTextSaysSo() {
-    G::probeSetAdopted(0, 0);
+    G::probeSetAdopted(4242, 0);
     auto& S = G::State::get();
     {
         FakeGame g;
@@ -1409,7 +1410,7 @@ static void testTheGameLockAppliesAnAdoptedSetUpAndTheSetUpTextSaysSo() {
         CHECK(!S.cfg.resetActive);
         CHECK(G::describeSetup().find("ADOPTED") == std::string::npos);
     }
-    G::probeSetAdopted(0, 6);
+    G::probeSetAdopted(4242, 6);
     {
         FakeGame g;
         G::GameLock lock(&g);
@@ -1428,13 +1429,13 @@ static void testTheGameLockAppliesAnAdoptedSetUpAndTheSetUpTextSaysSo() {
         CHECK(!S.cfg.resetActive);
     }
     geode::Mod::stubBools()["silent-use-adopted"] = true;
-    G::probeSetAdopted(0, 12);                                                 // a measurement-only variant is never adopted, whatever was saved
+    G::probeSetAdopted(4242, 12);                                                 // a measurement-only variant is never adopted, whatever was saved
     {
         FakeGame g;
         G::GameLock lock(&g);
         CHECK_EQ(S.probe.adopted, 0);
     }
-    G::probeSetAdopted(0, 0);
+    G::probeSetAdopted(4242, 0);
 }
 
 static void testProbeVariantTable() {
@@ -1968,19 +1969,19 @@ static void testTheRealRecorderTakesASecondWindowAroundOneTick() {
     // v0.4.11: the tick of a refused analysis of THIS level is remembered (it is saved: it survives a restart of the game, S.probe.autoFocus does not); the setting and the one in memory win
     S.probe.autoFocus = -1;
     geode::Mod::stubInts()["probe-focus-tick"] = 0;
-    G::probeSetFocus(77, 520);
-    CHECK_EQ(G::probeFocusFor(77), 520); CHECK_EQ(G::probeFocusFor(78), 0);                       // per level
+    G::probeSetFocus(4242, 520);
+    CHECK_EQ(G::probeFocusFor(4242), 520); CHECK_EQ(G::probeFocusFor(4243), 0);                       // per level
     G::probeRealArm();
     CHECK(S.probe.focus == 520 && S.probe.ffrom == 515 && S.probe.fto == 526);
     CHECK(has(S.probe.text, "Second window (focus) of ticks 515 to 526 around tick 520 (the tick at which the silent replay first differed from the real playback in a refused analysis of this level (remembered))"));
     S.probe.autoFocus = 650; G::probeRealArm(); CHECK_EQ(S.probe.focus, 650);
     geode::Mod::stubInts()["probe-focus-tick"] = 400; G::probeRealArm(); CHECK_EQ(S.probe.focus, 400);
     geode::Mod::stubInts()["probe-focus-tick"] = 0; S.probe.autoFocus = -1;
-    G::probeSetFocus(77, 0);                                                                     // cleared: no second window again
-    CHECK_EQ(G::probeFocusFor(77), 0);
+    G::probeSetFocus(4242, 0);                                                                     // cleared: no second window again
+    CHECK_EQ(G::probeFocusFor(4242), 0);
     G::probeRealArm();
     CHECK(S.probe.armed && S.probe.focus == -1);
-    G::probeSetFocus(77, -5); CHECK_EQ(G::probeFocusFor(77), 0);                                 // a negative tick is no tick
+    G::probeSetFocus(4242, -5); CHECK_EQ(G::probeFocusFor(4242), 0);                                 // a negative tick is no tick
     geode::Mod::stubInts()["probe-focus-tick"] = 3;                                               // near the start the window does not go below tick 0
     G::probeRealArm();
     CHECK(S.probe.focus == 3 && S.probe.ffrom == 0 && S.probe.fto == 9);
@@ -2907,7 +2908,109 @@ static void testSilentReplayIsOffForTheRestartThatHandsTheLevelBack() {
     CHECK(G::isSilentReplay());
 }
 
+// v0.5.14: a recording that was stopped before the level end. Replay plays it that far, Analyze measures its clicks up to there, and the death that lies behind the end
+// of the part is never simulated. Then the same on "another level" (other data): the playback of the first one is not evidence there.
+static void testAPartialRecordingIsReplayedAndAnalysedUpToItsEnd() {
+    auto& S = G::State::get();
+    auto dir = scratchDir("gdfwr_segment_test");
+    geode::Mod::stubBools()["probe-enabled"] = false;
+    GdfwrFile file = jobFile(400);
+    file.header.rec = RecStatus::Partial;
+    file.macro.segments[0].endReason = EndReason::Stopped;
+    file.macro.events[0].tick = file.macro.events[0].editedTick = 165;
+    file.macro.events[1].tick = file.macro.events[1].editedTick = 180;
+    file.macro.macroHash = computeMacroHash(file.macro);
+    const std::vector<std::pair<int, bool>> want = {{165, true}, {180, false}};
+    auto withWall = [](FakeGame& g) { g.obstacles = {{230, 161, 170}, {600, 100000, 100001}}; };   // tick 600: nothing gets past it
+    FakeGame game; withWall(game);
+    S.sim.end(); S.cfg = {}; S.cfgBase = {};
+    S.file = file;
+    std::string err;
+    CHECK(G::startReplay(&game, err));
+    CHECK_EQ(S.replay.endTick, 399);
+    game.buttonLog.clear();
+    for (int i = 0; i < 1000 && S.replay.active; i++) {
+        G::observeStep(&game);
+        game.stubPercent = game.x / 10.f;   // the percent the game shows: 10 ticks a percent
+        const int idx = G::replayPre(&game, G::tickOf(&game), 1.f / 240.f, false, false);
+        if (!S.replay.active) break;
+        game.step();
+        G::replayEnd(&game, idx);
+    }
+    CHECK(!S.replay.active);
+    CHECK(S.trace.end == TraceEnd::SegmentEnd);
+    CHECK(!S.trace.calls.empty() && S.trace.calls.back().tick == 399);
+    CHECK_EQ(S.trace.levelId, int64_t(game.level.m_levelID.value()));
+    CHECK(S.trace.levelHash != 0);
+    std::vector<std::pair<int, bool>> fed;
+    for (auto const& b : game.buttonLog) if (b.first >= 100) fed.push_back(b);
+    CHECK(fed == want);
+
+    const RealTrace real = S.trace;
+    {
+        S.sim.begin(); S.stepMode = G::StepMode::Direct;
+        FakeGame again; withWall(again);
+        G::FwSettings st = G::readFwSettings();
+        st.minSliceMs = 1000.0;
+        CHECK(st.startPercent == 0.0 && (st.endPercent <= 0.0 || st.endPercent >= 100.0));
+        G::FwAnalysisJob job(&again, *S.file, st);
+        pumpJob(job);
+        CHECK(job.finished() && !job.nothingMeasured());
+        CHECK(job.code() != "BASELINE_DIED");
+        bool proof = false;
+        for (auto const& l : job.proofLines()) if (l.find("real playback") != std::string::npos) proof = true;
+        CHECK(proof);
+        GdfwrFile const& out = job.fileRef();
+        CHECK(out.fw && out.fw->records.size() == 2);
+        if (out.fw && out.fw->records.size() == 2) {
+            CHECK((out.fw->records[0].effective == F::IntervalSet::fromPieces({{-4, 5}})));
+            CHECK(out.fw->records[0].status == F::Status::Exact);
+        }
+        CHECK(out.header.rec == RecStatus::Partial);
+        S.sim.end();
+    }
+    // "Analyze from 17 % up to 35 %": ticks 170 to 350. The press (tick 165) is replayed but not measured, the release is.
+    {
+        S.sim.begin(); S.stepMode = G::StepMode::Direct;
+        S.trace = real;
+        FakeGame again; withWall(again);
+        G::FwSettings st = G::readFwSettings();
+        st.minSliceMs = 1000.0;
+        st.startPercent = 17.0; st.endPercent = 35.0;
+        G::FwAnalysisJob job(&again, *S.file, st);
+        pumpJob(job);
+        CHECK(job.finished() && !job.nothingMeasured());
+        GdfwrFile const& out = job.fileRef();
+        CHECK(out.fw && out.fw->records.size() == 1);   // no earlier result to keep the press from: only the measured input is listed
+        if (out.fw && out.fw->records.size() == 1) {
+            CHECK(out.fw->records[0].edge == F::Edge::Release);
+            CHECK(out.fw->records[0].status == F::Status::Exact || out.fw->records[0].status == F::Status::AtLeast);
+        }
+        bool part = false;
+        if (out.fw) for (auto const& n : out.fw->notes) if (n.rfind("Analysed part: from tick 170", 0) == 0 && n.find("to tick 350") != std::string::npos) part = true;
+        CHECK(part);
+        S.sim.end();
+    }
+    // the level data differs from what was played: the trace is dropped
+    {
+        FakeGame other; withWall(other);
+        other.level.m_levelString = "another layout";
+        S.trace = real;
+        G::dropTraceOfAnotherLevel(&game);
+        CHECK(S.trace.any());
+        G::dropTraceOfAnotherLevel(&other);
+        CHECK(!S.trace.any());
+    }
+    geode::Mod::stubBools()["probe-enabled"] = true;
+    S.trace = RealTrace{};
+    S.replay = G::ReplayState{};
+    S.file.reset();
+    std::filesystem::current_path(std::filesystem::temp_directory_path());
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
+    testAPartialRecordingIsReplayedAndAnalysedUpToItsEnd();
     testEveryStepHasItsOwnTickAtEveryTimeWarp();
     testAWindowIsTheSameUnderATimeWarp();
     testNoStaleTimeWarpReachesTheNextRun();

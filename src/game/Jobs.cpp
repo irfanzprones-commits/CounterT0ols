@@ -8,6 +8,7 @@
 #include "Overlay.hpp"
 #include "Probe.hpp"
 #include "SafeMode.hpp"
+#include "core/Range.hpp"
 #include "core/FileIO.hpp"
 #include "core/FwView.hpp"   // realTimeLevelTicks
 #include "ui/Overlays.hpp"
@@ -71,6 +72,16 @@ void GameLock::release(bool resetLevel) {
     if (resetLevel && m_wasGamePaused && PlayLayer::get() == m_pl) m_pl->pauseGame(false);   // the pause menu the user came from
 }
 // ---------------------------------------------------------------------------------------------------
+// v0.5.14: a macro may be played and analysed on any level, so a playback counts as evidence only on the level it ran on. Called before anything reads the trace.
+void dropTraceOfAnotherLevel(PlayLayer* pl) {
+    auto& S = State::get();
+    if (!pl || !pl->m_level || !S.trace.any()) return;
+    const gdfwr::LevelInfo here = captureLevel(pl);
+    if (S.trace.levelId == here.levelId && (!S.trace.levelHash || S.trace.levelHash == here.dataHash)) return;
+    S.trace = gdfwr::RealTrace{};
+    S.realVsReal = {};
+}
+
 // v0.5.12-alpha.1: memory of EARLIER levels, freed before an analysis starts.
 void purgeBeforeAnalysis(int64_t levelId, uint64_t macroHash) {
     auto& S = State::get();
@@ -126,6 +137,7 @@ bool startReplay(PlayLayer* pl, std::string& err) {
     S.replay = ReplayState{};
     S.replay.plan = std::move(plan);
     S.replay.events = gdfwr::finalRunEvents(S.file->macro);
+    S.replay.endTick = gdfwr::recordedSegmentEnd(*S.file);   // v0.5.14: a recording that stops before the level end is played that far
     S.replay.oldTicks = !gdfwr::ticksCountSteps(S.file->header.origin == gdfwr::Origin::Imported, S.file->header.modVersion);   // v0.5.1
     closePauseMenu();
     if (pl->m_isPracticeMode) pl->togglePracticeMode(false);
@@ -153,10 +165,14 @@ bool startReplay(PlayLayer* pl, std::string& err) {
         S.prevLevelId = S.trace.levelId;
     }
     hiddenRefresh();         // v0.4.12: the trace of this playback carries the hidden values of the game (setting "record-hidden-state")
-    if (Mod::get()->getSettingValue<bool>("trace-playback"))
-        S.trace.begin(gdfwr::computeMacroHash(S.file->macro), S.file->level.levelId, S.file->level.name, S.replay.events.size());
-    else
+    if (Mod::get()->getSettingValue<bool>("trace-playback")) {
+        // v0.5.14: the trace is evidence about the level that is PLAYED, which need not be the one the macro was recorded on
+        const gdfwr::LevelInfo here = captureLevel(pl);
+        S.trace.begin(gdfwr::computeMacroHash(S.file->macro), here.levelId, here.name, S.replay.events.size());
+        S.trace.levelHash = here.dataHash;
+    } else {
         S.trace = gdfwr::RealTrace{};
+    }
     probeRealArm();          // v0.4.4: the recorder of the collision machinery (setting "probe-enabled"); it only reads the game
     auto* hud = ui::ReplayHud::create(gdfwr::realTimeLevelTicks(*S.file), S.replay.plan.maxWindow);   // v0.5.2: an attempt lasts this long in real time
     hud->setID(std::string(kReplayHudId));
@@ -332,6 +348,7 @@ int replayBegin(PlayLayer* pl, int tick, float dt, bool isHalfTick, bool isLastT
     // The sample is taken HERE, before feedReplay applies the inputs of this tick: the same moment at which RealEngineSimulator::runTrial takes
     // Baseline::samples (before the inputs of the tick, before the step). Both sides use the same convention, so tick t means the same.
     S.replay.traceIdx = S.trace.beginCall(tick, pl->m_gameState.m_levelTime * double(gdfwr::kTps), dt, pl->m_gameState.m_timeWarp, flags, sampleOf(pl, hiddenWanted(tick)));
+    S.trace.notePercent(tick, pl->getCurrentPercent());   // v0.5.14 [BINDING] PlayLayer::getCurrentPercent, for "Analyze from % / up to %"
     return S.replay.traceIdx;
 }
 
@@ -348,6 +365,17 @@ int replayPre(PlayLayer* pl, int tick, float dt, bool isHalfTick, bool isLastTic
         R.started = true;
         if (R.staleSkipped > 0)
             log::info("GDFWR: {} call(s) after the restart still carried the level clock of the run before it (first at tick {}) and were not part of the playback", R.staleSkipped, R.staleFirstTick);
+    }
+    if (tick > R.endTick) {   // v0.5.14: the recorded segment is over. What the macro holds is let go, and the run is the player's
+        R.feeding = true;
+        for (int p = 0; p < 2; p++) {
+            if (holdState(pl, Hold{0, 0})[size_t(p)] == 0) continue;
+            OwnButton own;
+            pl->handleButton(false, gdfwr::kJump, p == 0);
+        }
+        R.feeding = false;
+        stopReplay("Replay finished: end of the recorded segment.", gdfwr::TraceEnd::SegmentEnd);
+        return -1;
     }
     if (R.oldTicks && gdfwr::isWarped(pl->m_gameState.m_timeWarp)) {   // v0.5.1: going on would apply the inputs at the wrong steps
         const std::string why = "Replay stopped at tick " + std::to_string(tick) + ": " + gdfwr::kOldTicksText;

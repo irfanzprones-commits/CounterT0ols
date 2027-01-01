@@ -6,7 +6,7 @@
 		"android": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v0.5.13-alpha.2",
+	"version": "v0.5.14",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -121,11 +121,21 @@
 			"type": "title",
 			"name": "Analyze (measuring the windows)"
 		},
-		"ask-before-reanalyze": {
-			"type": "bool",
-			"name": "Ask before analysing again",
-			"description": "When the open recording already has an up-to-date result, pressing Analyze asks \"Analyze again?\" first (the result takes a long time to make and is replaced). Off: Analyze starts at once.",
-			"default": true
+		"analysis-start-percent": {
+			"type": "float",
+			"name": "Analyze from %",
+			"description": "0 (default): from the beginning. Above 0: clicks before this percent are still replayed, but not measured. Read from a real playback, so press Replay first.",
+			"default": 0.0,
+			"min": 0.0,
+			"max": 99.0
+		},
+		"analysis-end-percent": {
+			"type": "float",
+			"name": "Analyze up to %",
+			"description": "100 (default): to the end of the level, or of a partial recording. Below 100: runs are judged up to this percent only and nothing after it is simulated. Read from a real playback, so press Replay first.",
+			"default": 100.0,
+			"min": 1.0,
+			"max": 100.0
 		},
 		"silent-step-fix": {
 			"type": "bool",

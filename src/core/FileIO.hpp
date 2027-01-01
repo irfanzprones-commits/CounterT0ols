@@ -21,22 +21,19 @@ struct LoadResult {
     GdfwrFile file;
     std::vector<Warning> loadWarnings;   // DERIVED_DROPPED ... (not stored in the file)
 };
-// Part 8, 8.5.1 steps 3-5: header, CRC of every section, unknown sections skipped, stale rule (2.9).
+// Part 8, 8.5.1 steps 3-5: header, CRC of every section, unknown sections skipped.
 LoadResult parse(const uint8_t* data, size_t n);
 
 // v0.5.0: what the Recordings panel shows of a file. Reads the header and the analysis section only; every other section is skipped unread.
 struct FileSummary {
     int64_t createdUtc = 0;
     int windows = -1;      // counted frame windows of the stored analysis (N+ and clamped ones included); -1 = no readable analysis
-    bool stale = false;    // as saved: a level that changed since is only noticed by loading
 };
 bool readFileSummary(const std::filesystem::path& path, FileSummary& out);   // false = not a readable .gdfwr header
 
 // Part 8, 8.5.1 step 6.
 enum class LevelMatch { NoLevelLoaded, Same, Changed, Mismatch };
 LevelMatch compareLevel(const LevelInfo& inFile, bool haveLoadedLevel, int64_t loadedId, uint64_t loadedHash);
-// LEVEL_CHANGED: BASELINE and ANALYSIS become STALE. LEVEL_MISMATCH: file opens, Replay/Verify/Analysis are off.
-void applyLevelMatch(GdfwrFile& f, LevelMatch m, std::vector<Warning>& out);
 
 struct SaveResult {
     bool ok = false;
@@ -60,9 +57,9 @@ std::string sanitizeFileName(std::string s);
 std::string defaultFileName(const std::string& levelName, const std::tm& t, bool withTime, const std::string& ext);
 
 // Analysis gate (Part 3 / Part 5): empty string = allowed, otherwise the reason.
-std::string analysisGate(const GdfwrFile& f, bool levelMatches);
+std::string analysisGate(const GdfwrFile& f);
 bool hasWarning(const GdfwrFile& f, std::string_view code);
-// "ANALYSIS: CURRENT | STALE | NONE" of the File panel status line (Part 8, 8.2).
+// "ANALYSIS: CURRENT | NONE" of the File panel status line (Part 8, 8.2).
 const char* analysisStateName(const GdfwrFile& f);
 
 }  // namespace gdfwr

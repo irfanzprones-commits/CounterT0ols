@@ -39,8 +39,6 @@ private:
     void refreshCurve(gdfwr::DifficultyRules const& rules, float dt);
     PlayLayer* m_pl = nullptr;                 // the layer this node is a child of
     cocos2d::CCLabelBMFont* m_label = nullptr;
-    int64_t m_levelId = 0;
-    uint64_t m_levelHash = 0;                  // computed once: the level does not change while its layer lives
     gdfwr::DifficultyCurve m_curve;
     bool m_haveData = false;                   // the curve is made of numbers that belong to what is being played
     bool m_wasReplay = false;

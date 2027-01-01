@@ -10,7 +10,6 @@
 #include "core/Trace.hpp"
 #include "Font.hpp"
 #include "Skin.hpp"
-#include "core/FileIO.hpp"  // compareLevel
 #include "game/Bridge.hpp"  // tickOf, levelHash
 #include "game/RingSound.hpp"
 #include "game/State.hpp"
@@ -166,7 +165,7 @@ void RecHud::update(float dt) {
 
 // ---- cumulative difficulty (v0.5.5) ------------------------------------------------------------------------------
 namespace {
-// Everything of the file that can change the curve: a new analysis, an edit (stale), another file, another level.
+// Everything of the file that can change the curve: a new analysis, an edit, another file, another level.
 uint64_t difficultySourceKey(gdfwr::GdfwrFile const& f) {
     uint64_t h = 1469598103934665603ull;
     auto mix = [&](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
@@ -175,7 +174,7 @@ uint64_t difficultySourceKey(gdfwr::GdfwrFile const& f) {
     mix(f.level.dataHash);
     mix(uint64_t(f.header.verify));
     if (!f.analysis) return h;
-    mix(f.analysis->stale ? 2 : 1);
+    mix(1);
     for (auto const& c : f.analysis->clicks) {
         mix(c.flags);
         for (auto const* w : {&c.in, &c.out}) {
@@ -203,17 +202,13 @@ DifficultyHud* DifficultyHud::create(PlayLayer* pl) {
 bool DifficultyHud::init(PlayLayer* pl) {
     if (!CCNode::init() || !pl) return false;
     m_pl = pl;
-    if (pl->m_level) {
-        m_levelId = pl->m_level->m_levelID.value();
-        m_levelHash = game::levelHash(pl->m_level);
-    }
     m_label = label("", kHudScale, {0.f, 0.5f});
     m_label->setVisible(false);
     this->addChild(m_label);
     this->scheduleUpdate();
     return true;
 }
-// A Replay uses the rings it plays (the same numbers as the counters). Normal play uses the open recording, when it is of THIS level and has usable numbers.
+// A Replay uses the rings it plays (the same numbers as the counters). Normal play uses the open recording, when it has usable numbers.
 void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) {
     auto& st = game::State::get();
     const bool replay = st.replay.active;
@@ -237,13 +232,12 @@ void DifficultyHud::refreshCurve(gdfwr::DifficultyRules const& rules, float dt) 
     if (!m_wasReplay && m_sourceKey != 0 && m_sinceCheck < 0.25f) return;
     m_sinceCheck = 0.f;
     m_wasReplay = false;
-    const bool sameLevel = st.file && gdfwr::compareLevel(st.file->level, true, m_levelId, m_levelHash) == gdfwr::LevelMatch::Same;
-    const uint64_t key = sameLevel ? (difficultySourceKey(*st.file) ^ rulesKey) | 1u : 2u;
+    const uint64_t key = st.file ? (difficultySourceKey(*st.file) ^ rulesKey) | 1u : 2u;
     if (key == m_sourceKey) return;
     m_sourceKey = key;
     m_haveData = false;
     m_curve = {};
-    if (!sameLevel) return;
+    if (!st.file) return;
     const gdfwr::ReplayPlan plan = gdfwr::buildReplayPlan(*st.file, rules.spam, rules.frameCap);
     if (!plan.ok || !plan.numbers) return;
     m_curve = gdfwr::DifficultyCurve(plan.rings, rules);
@@ -748,36 +742,6 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
     };
     // what the numbers are. The proof that the replay is the real run came first (extraRows).
     for (auto const& para : gdfwr::explainLines(f.fw ? &*f.fw : nullptr)) addWrapped(para);
-    if (a.stale) addWrapped("This result is STALE: the macro or the level changed after it was measured. Run Analyze again.");
-    // v0.3.0: the recorded ticks next to the ticks the clicks have now (the replay fits a click that does not pass to the game's own timing).
-    // key: {player, click index inside the player's stream} -> {recorded press, press, recorded release, release}
-    std::map<std::pair<int, int>, std::array<int, 4>> ticks;
-    {
-        auto evs = gdfwr::finalRunEvents(f.macro);
-        std::map<uint32_t, gdfwr::Event const*> bySeq;
-        for (auto const& e : evs) bySeq[e.seq] = &e;
-        int idx[2] = {0, 0};
-        for (auto const& e : evs) {
-            if (e.type != gdfwr::EventType::Press) continue;
-            int p = e.player ? 1 : 0;
-            auto rel = bySeq.find(uint32_t(e.partner));
-            int recRel = -1, rel2 = -1;
-            if (e.partner >= 0 && rel != bySeq.end()) { recRel = rel->second->tick; rel2 = rel->second->editedTick; }
-            ticks[{p, idx[p]++}] = {e.tick, e.editedTick, recRel, rel2};
-        }
-    }
-    // clicks that are not at the tick they were recorded at (edited by you): the windows belong to the ticks they have now. The analysis never moves a click.
-    {
-        int movedClicks = 0;
-        for (auto const& kv : ticks) {
-            auto const& t = kv.second;
-            if (t[0] != t[1] || t[2] != t[3]) movedClicks++;
-        }
-        if (movedClicks > 0) {
-            addWrapped("NOTE: " + std::to_string(movedClicks) + " click(s) of this macro are not at the tick they were recorded at (you edited them). The windows below belong to the ticks the clicks have now.");
-            rows.push_back("");
-        }
-    }
     auto tightest = [&](std::vector<uint32_t> const& v, bool inWin, bool cl) {
         if (v.empty()) return std::string("none");
         auto const& w0 = cl ? a.clusters[v[0]].win : (inWin ? a.clicks[v[0]].in : a.clicks[v[0]].out);
@@ -816,23 +780,6 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
         const bool detailed = wr.code == "FW_SELF_CONSISTENT" || wr.code == "FW_SETTLING_DIFF" || wr.code == "TRIAL_BUDGET" || wr.code == "CANCELLED" || wr.code == "DESYNC_DURING_ANALYSIS";
         addWrapped("! " + game::describeCode(wr.code) + (detailed && !wr.detail.empty() ? " (" + wr.detail + ")" : std::string()));
     }
-    {   // the clicks the fit moved
-        std::vector<std::string> moved;
-        for (auto const& c : a.clicks) {
-            auto it = ticks.find({int(c.player), int(c.index)});
-            if (it == ticks.end() || (it->second[0] == it->second[1] && it->second[2] == it->second[3])) continue;
-            auto const& t = it->second;
-            std::snprintf(b, sizeof b, "   #%u  P%d  press %d -> %d (%+d)", c.index + 1, c.player + 1, t[0], t[1], t[1] - t[0]);
-            std::string s = b;
-            if (t[2] >= 0 && t[2] != t[3]) { std::snprintf(b, sizeof b, "   release %d -> %d (%+d)", t[2], t[3], t[3] - t[2]); s += b; }
-            moved.push_back(s);
-        }
-        if (!moved.empty()) {
-            addWrapped("The clicks that are not at their recorded tick (edited by you):");
-            for (auto& m : moved) rows.push_back(m);
-            addWrapped("   Edit clicks > Restore all brings the recorded ticks back. The windows below are around the ticks the clicks have NOW.");
-        }
-    }
     if (f.timing.clickResolution > 1) {
         std::snprintf(b, sizeof b, "This recording is only exact to %d ticks per click (one frame at about %d FPS, no click-between-frames), so a recorded tick can be up to that far from the tick the game used.",
                       int(f.timing.clickResolution), int(std::lround(240.0 / double(f.timing.clickResolution))));
@@ -852,12 +799,7 @@ bool ResultPopup::init(gdfwr::GdfwrFile const& f, std::vector<std::string> const
     rows.push_back("");
     for (size_t i = 0; i < a.clicks.size(); i++) {
         auto const& c = a.clicks[i];
-        std::string rec;
-        if (auto it = ticks.find({int(c.player), int(c.index)}); it != ticks.end() && (it->second[0] != c.press || (it->second[2] >= 0 && it->second[2] != c.release))) {
-            std::snprintf(b, sizeof b, " (recorded %d-%d)", it->second[0], it->second[2]);
-            rec = b;
-        }
-        std::snprintf(b, sizeof b, "#%zu  P%d  ticks %d-%d%s   %s %s   RELEASE %s%s", i + 1, c.player + 1, c.press, c.release, rec.c_str(),
+        std::snprintf(b, sizeof b, "#%zu  P%d  ticks %d-%d   %s %s   RELEASE %s%s", i + 1, c.player + 1, c.press, c.release,
                       a.wholeClick ? "CLICK" : "PRESS", windowText(c.in).c_str(), windowText(c.out).c_str(), flagsText(c.flags).c_str());
         rows.push_back(b);
         for (auto const* wr : {&c.in, &c.out})

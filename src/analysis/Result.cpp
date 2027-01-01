@@ -56,7 +56,7 @@ int WindowRecord::dashPressReleaseTick() const {
     return read.ec == std::errc() ? tick : -1;
 }
 
-EdgeBlocker WindowRecord::blockerAt(int tau) const {
+EdgeBlocker WindowRecord::blockerAt(int tau, int laterLimit) const {
     EdgeBlocker b;
     b.tau = tau;
     for (const auto& m : samples) {
@@ -69,7 +69,7 @@ EdgeBlocker WindowRecord::blockerAt(int tau) const {
             // (v0.4.6: the wave rule moves the partner by its own offset, which the sample remembers)
             const int lastActs = linked && partnerTick >= 0 ? partnerTick + m.partnerShift() : tick + tau;
             b.ticksAfter = m.deathTick - lastActs;
-            b.later = b.ticksAfter > kLaterLimitTicks;
+            b.later = b.ticksAfter > laterLimit;
             // v0.5.4: a dash press is judged up to its release, however long the dash is. A death up to there (the same bound as InputSearch::beginDashCheck) is
             // this press's own failure, so it is a found edge. A death after the release keeps the rule above.
             const int release = dashPressReleaseTick();
@@ -79,17 +79,17 @@ EdgeBlocker WindowRecord::blockerAt(int tau) const {
     }
     return b;
 }
-EdgeBlocker WindowRecord::headlineBlockerEarly() const {
+EdgeBlocker WindowRecord::headlineBlockerEarly(int laterLimit) const {
     const bool useRaw = rawResolved() && primaryRaw().has_value();
     const auto p = useRaw ? primaryRaw() : primaryEffective();
     if (!p) return EdgeBlocker{};
-    return blockerAt(p->lo - 1 + (useRaw ? rawOrigin : 0));
+    return blockerAt(p->lo - 1 + (useRaw ? rawOrigin : 0), laterLimit);
 }
-EdgeBlocker WindowRecord::headlineBlockerLate() const {
+EdgeBlocker WindowRecord::headlineBlockerLate(int laterLimit) const {
     const bool useRaw = rawResolved() && primaryRaw().has_value();
     const auto p = useRaw ? primaryRaw() : primaryEffective();
     if (!p) return EdgeBlocker{};
-    return blockerAt(p->hi + 1 + (useRaw ? rawOrigin : 0));
+    return blockerAt(p->hi + 1 + (useRaw ? rawOrigin : 0), laterLimit);
 }
 
 const WindowRecord* ResultStore::find(uint32_t input) const {
