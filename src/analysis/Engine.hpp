@@ -120,6 +120,8 @@ private:
     bool plan();
     bool planBaseline();
     bool planDead();
+    bool isZeroTick(const Click& c) const;
+    bool nearPhantom(size_t index) const;
     void feedDeadProof(const TrialReport& rep);
     void rebuildCurrent();
     bool planSearch();

@@ -115,9 +115,12 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
     for (int p = 0; p < 2; p++) {
         const auto& s = stream[size_t(p)];
         if (s.empty() || !actions[size_t(s[0])].press) continue;
+        uint32_t number = 0;
         for (size_t k = 0; k < s.size(); k += 2) {
+            // a proven zero-tick press+release is not a click (analysis/ZeroTick.hpp): it is not listed, counted or numbered
+            if (const fw::WindowRecord* z = byInput[size_t(s[k])]; z && z->status == fw::Status::Dead && z->note == fw::kZeroTickNote) continue;
             ClickResult c;
-            c.index = uint32_t(k / 2);
+            c.index = number++;
             c.player = uint8_t(p);
             const int pressIdx = s[k];
             int relIdx = k + 1 < s.size() ? s[k + 1] : -1;

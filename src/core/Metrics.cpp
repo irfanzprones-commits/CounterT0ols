@@ -126,7 +126,7 @@ std::vector<SpamSection> applySpamRule(std::vector<ReplayRing>& rings, const Spa
         // the rhythm of this player. The release of a tap does nothing, so a tap click counts from press to press (two "gaps" of half that length).
         std::vector<size_t> at;
         for (size_t i = 0; i < rings.size(); i++)
-            if ((rings[i].player & 1) == player && !rings[i].tapRelease) at.push_back(i);
+            if ((rings[i].player & 1) == player && !rings[i].tapRelease && !rings[i].zeroTick) at.push_back(i);
         if (at.size() < 2) continue;
         std::vector<double> gap(at.size() - 1);
         for (size_t k = 0; k + 1 < at.size(); k++) {
@@ -264,6 +264,29 @@ ReplayPlan buildReplayPlan(const GdfwrFile& f, const SpamRules& spam, int maxFra
             }
         }
         p.rings.push_back(r);
+    }
+    // A zero-tick press+release that the analysis left out (analysis/ZeroTick.hpp) gets no ring of its own. Without this its release would take the numbers of a
+    // real release on the same tick. One ring per event stays: the ring's index is the input's index.
+    if (p.numbers) {
+        size_t open[2] = {};
+        bool isOpen[2] = {};
+        for (size_t i = 0; i < p.rings.size(); i++) {
+            const int pl = p.rings[i].player != 0;
+            if (p.rings[i].press) { open[pl] = i; isOpen[pl] = true; continue; }
+            if (isOpen[pl] && p.rings[open[pl]].tick == p.rings[i].tick) {
+                const auto it = byPress.find({p.rings[i].player, p.rings[i].tick});
+                if (it == byPress.end() || it->second->release != p.rings[i].tick) {
+                    for (ReplayRing* ring : {&p.rings[open[pl]], &p.rings[i]}) {
+                        ReplayRing blank;
+                        blank.tick = ring->tick; blank.player = ring->player; blank.press = ring->press; blank.maxWindow = ring->maxWindow;
+                        blank.insensitive = true;
+                        blank.zeroTick = true;
+                        *ring = blank;
+                    }
+                }
+            }
+            isOpen[pl] = false;
+        }
     }
     p.spam = applySpamRule(p.rings, spam);
     p.ok = true;

@@ -829,3 +829,54 @@ TEST(the_explanation_names_the_tap_rule_only_when_it_was_used) {
     r.header.options.tapRule = false;                                                           // (a list without the rule is not a valid result, but the text follows the rule)
     CHECK_EQ(explainLines(&r).size(), size_t(2));
 }
+
+// ---- zero-tick press+release pairs (analysis/ZeroTick.hpp) ----------------------------------------------------------------------------------
+TEST(a_zero_tick_pair_is_left_out_of_the_view_and_gets_no_ring_of_its_own) {
+    toy::Game g1; g1.lvl = threeSpikes();
+    const Measured clean = measure(g1, threeJumps(), 450);
+    // a pair on the very tick of the first release, as a checkpoint load or a low frame rate recording leaves it
+    std::vector<fw::InputEvent> in = threeJumps();
+    in.insert(in.begin() + 2, {th::press(150, 10), th::release(150, 11)});
+    toy::Game g2; g2.lvl = threeSpikes();
+    const Measured dirty = measure(g2, in, 450);
+    const auto &a = *dirty.file.analysis, &c = *clean.file.analysis;
+    CHECK_EQ(a.clicks.size(), size_t(3));
+    CHECK_EQ(a.counters.dead, 0);
+    for (size_t i = 0; i < std::min(a.clicks.size(), c.clicks.size()); i++) {
+        CHECK_EQ(a.clicks[i].index, uint32_t(i));
+        CHECK_EQ(a.clicks[i].flags, c.clicks[i].flags);
+        CHECK_EQ(a.clicks[i].in.window(), c.clicks[i].in.window());
+        CHECK_EQ(a.clicks[i].out.window(), c.clicks[i].out.window());
+    }
+    const ReplayPlan p = buildReplayPlan(dirty.file), q = buildReplayPlan(clean.file);
+    CHECK_EQ(p.rings.size(), size_t(8));
+    CHECK(p.rings[2].insensitive && !p.rings[2].known && p.rings[3].insensitive && !p.rings[3].known);
+    CHECK_EQ(p.rings[1].known, q.rings[1].known);                 // the real release on the same tick keeps its own number
+    CHECK_EQ(p.rings[1].window, q.rings[1].window);
+    const auto bytes = serialize(dirty.file);
+    const LoadResult back = parse(bytes.data(), bytes.size());
+    CHECK(back.ok && back.file.analysis && back.file.analysis->clicks.size() == 3);
+}
+
+TEST(a_start_hold_let_go_on_the_first_tick_makes_no_zero_tick_click) {
+    SessionConfig cfg; cfg.level.levelId = 99; cfg.level.name = "L"; cfg.modVersion = "t"; cfg.createdUtc = 1;
+    SessionModel s; s.begin(cfg, 0, {0, 0});
+    s.onCheckpointCreated(1, 300, {0, 0}, 0, 0);                  // made with nothing held
+    s.onDeath(350);
+    s.onReset(350, 300, true, {1, 0}, 1);                         // the button is down after the load ...
+    CHECK(!s.onButton(0, false, 300, "other"));                   // ... and let go on the same tick
+    s.onButton(0, true, 320, "keyboard"); s.onButton(0, false, 340, "keyboard");
+    s.complete(500);
+    const auto ev = finalRunEvents(s.finish("x").macro);
+    CHECK_EQ(ev.size(), size_t(2));
+    CHECK(!ev.empty() && ev[0].editedTick == 320);
+    // held into the checkpoint and let go at once: that is a real release
+    SessionModel h; h.begin(cfg, 0, {0, 0});
+    h.onButton(0, true, 280, "keyboard");
+    h.onCheckpointCreated(1, 300, {1, 0}, 0, 0);
+    h.onDeath(350);
+    h.onReset(350, 300, true, {1, 0}, 1);
+    CHECK(h.onButton(0, false, 300, "keyboard"));
+    h.complete(400);
+    CHECK_EQ(finalRunEvents(h.finish("x").macro).size(), size_t(2));
+}

@@ -149,6 +149,7 @@ struct SearchOptions {
     bool desync = false;               // v0.4.16: the desync rule (see above)
     int desyncRange = 3;               // how far the next input may be moved by the downstream survival check, either way
     std::vector<uint32_t> idlePresses; // desync rule: presses (by seq) in a tap mode, whose release does nothing downstream (tapPresses count too)
+    std::vector<uint32_t> phantoms;    // proven zero-tick pairs (ZeroTick.hpp), both seqs, SORTED: never a neighbour or partner, left out of a trial that crosses them
     // FREE CLICKS. > 0: once the window that would be reported (raw primary piece, in real-time frames) is wider than this, the search stops extending it: the two ends are
     // still confirmed as usual, there are no repeats, the record says AtLeast and carries kFreeClickNote. 0 (the library default) = every window is measured in full.
     // v0.5.11: the stop also applies inside the initial scan, not only when extending it (a coarse scan counts each clean gap as soon as both its runs are in, so that it
@@ -203,11 +204,12 @@ int lastChangedTickOfRemoval(const std::vector<InputEvent>& base, size_t index);
 constexpr size_t kNoInput = size_t(-1);
 // The next input of the same player after `index` that does something: the release of a press listed in `idlePresses` is skipped. kNoInput when there is none, or when it
 // is listed in `noPartner` (the synthetic last release).
-size_t nextActingInput(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& idlePresses, const std::vector<uint32_t>& noPartner = {});
+size_t nextActingInput(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& idlePresses, const std::vector<uint32_t>& noPartner = {},
+                       const std::vector<uint32_t>& phantoms = {});
 size_t pairedRelease(const std::vector<InputEvent>& base, size_t pressIndex);   // kNoInput when the press has no release
 // The input that moves WITH `index` in the linked model: the next input of the same player after it (a press: its release; a release: the next press).
 // kNoInput when there is none. An input listed in `noPartner` (by seq) is never a partner.
-size_t linkedPartner(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& noPartner = {});
+size_t linkedPartner(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& noPartner = {}, const std::vector<uint32_t>& phantoms = {});
 // The input list of a linked trial: `index` and `partner` both move by `tau`. Order = tick order; inputs on the same tick keep the baseline's order.
 std::vector<InputEvent> movedLinkedInputs(const std::vector<InputEvent>& base, size_t index, size_t partner, int tau);
 // The same with a partner that moves by its own offset (the wave rule).
@@ -248,6 +250,10 @@ public:
     // The last tick at which a (non-removal) trial with this offset can differ from the baseline's.
     int lastChanged(int tau) const;
     int lastChanged(const Query& q) const;        // the same for a query that may move the partner by its own offset
+
+    // trialInputs() before the phantom pairs that a move crossed are taken out
+    std::vector<InputEvent> movedTrialInputs(const Query& q) const;
+    bool keepsOrder(const std::vector<InputEvent>& moved) const;   // `moved` is inputs_ with new ticks, not yet sorted
 
     // The result. When the search was cut off, pass the reason: the record then says Unknown and claims nothing.
     WindowRecord record(const char* cutOffReason = nullptr) const;

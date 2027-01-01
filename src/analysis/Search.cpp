@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "ZeroTick.hpp"
+
 namespace gdfwr::fw {
 
 const char* horizonPolicyName(HorizonPolicy p) {
@@ -31,19 +33,20 @@ size_t pairedRelease(const std::vector<InputEvent>& base, size_t pressIndex) {
         if (base[j].player == base[pressIndex].player) return base[j].edge == Edge::Release ? j : kNoInput;
     return kNoInput;
 }
-size_t linkedPartner(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& noPartner) {
+size_t linkedPartner(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& noPartner, const std::vector<uint32_t>& phantoms) {
     for (size_t j = index + 1; j < base.size(); j++) {
-        if (base[j].player != base[index].player) continue;
+        if (base[j].player != base[index].player || isPhantom(phantoms, base[j].seq)) continue;
         if (std::find(noPartner.begin(), noPartner.end(), base[j].seq) != noPartner.end()) return kNoInput;
         return j;
     }
     return kNoInput;
 }
-size_t nextActingInput(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& idlePresses, const std::vector<uint32_t>& noPartner) {
+size_t nextActingInput(const std::vector<InputEvent>& base, size_t index, const std::vector<uint32_t>& idlePresses, const std::vector<uint32_t>& noPartner,
+                       const std::vector<uint32_t>& phantoms) {
     auto listed = [](const std::vector<uint32_t>& v, uint32_t s) { return std::find(v.begin(), v.end(), s) != v.end(); };
     bool idleRelease = base[index].edge == Edge::Press && listed(idlePresses, base[index].seq);
     for (size_t j = index + 1; j < base.size(); j++) {
-        if (base[j].player != base[index].player) continue;
+        if (base[j].player != base[index].player || isPhantom(phantoms, base[j].seq)) continue;
         if (listed(noPartner, base[j].seq)) return kNoInput;
         if (base[j].edge == Edge::Release && idleRelease) { idleRelease = false; continue; }
         return j;
@@ -128,7 +131,8 @@ InputSearch::Reach InputSearch::earlyReach() const {
     // different macro), nor the start of the level.
     bool havePrev = false;
     int prevTick = 0;
-    for (size_t j = 0; j < index_; j++) if (inputs_[j].player == inputs_[index_].player) { prevTick = inputs_[j].tick; havePrev = true; }
+    for (size_t j = 0; j < index_; j++)
+        if (inputs_[j].player == inputs_[index_].player && !isPhantom(opt_.phantoms, inputs_[j].seq)) { prevTick = inputs_[j].tick; havePrev = true; }
     const int loTick = havePrev ? prevTick + 1 : 0;
     const int tauMin = std::min(0, loTick - tick_);
     if (tauMin >= -opt_.extendMax) return {tauMin, havePrev ? Limit::Neighbour : Limit::LevelStart};
@@ -138,7 +142,8 @@ InputSearch::Reach InputSearch::lateReach(size_t block) const {
     // ... nor the next input of the same player after the block (a pair: after its second input). After the level end nothing can matter.
     bool haveNext = false;
     int nextTick = 0;
-    for (size_t j = block + 1; j < inputs_.size(); j++) if (inputs_[j].player == inputs_[index_].player) { nextTick = inputs_[j].tick; haveNext = true; break; }
+    for (size_t j = block + 1; j < inputs_.size(); j++)
+        if (inputs_[j].player == inputs_[index_].player && !isPhantom(opt_.phantoms, inputs_[j].seq)) { nextTick = inputs_[j].tick; haveNext = true; break; }
     const int hiTick = haveNext ? nextTick - 1 : base_.endTick;
     const int tauMax = std::max(0, hiTick - inputs_[block].tick);
     if (tauMax <= opt_.extendMax) return {tauMax, haveNext ? Limit::Neighbour : Limit::LevelEnd};
@@ -285,10 +290,10 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
     if (dash_) {
         partner_ = kNoInput;
     } else if (tapPress_) {
-        partner_ = linkedPartner(inputs_, index_, opt_.noPartner);
+        partner_ = linkedPartner(inputs_, index_, opt_.noPartner, opt_.phantoms);
         holdTicks_ = partner_ != kNoInput ? std::max(0, inputs_[partner_].tick - tick_) : 0;
     } else {
-        partner_ = opt_.model == WindowModel::Linked ? linkedPartner(inputs_, index_, opt_.noPartner) : kNoInput;
+        partner_ = opt_.model == WindowModel::Linked ? linkedPartner(inputs_, index_, opt_.noPartner, opt_.phantoms) : kNoInput;
     }
     strictReachLate_ = lateReach(index_).tau;
     // The wave rule: both clicks must be applied in the wave, and the partner moves with this one (not a tap press: that one moves alone)
@@ -297,11 +302,11 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
         if (inWave(e.seq) && inWave(inputs_[partner_].seq)) waveRatio_ = wavePartnerRatio(base_, inputs_, index_, partner_);
         partnerHiTick_ = base_.endTick;
         for (size_t j = partner_ + 1; j < inputs_.size(); j++)
-            if (inputs_[j].player == e.player) { partnerHiTick_ = inputs_[j].tick - 1; localHorizonTick_ = inputs_[j].tick; break; }
+            if (inputs_[j].player == e.player && !isPhantom(opt_.phantoms, inputs_[j].seq)) { partnerHiTick_ = inputs_[j].tick - 1; localHorizonTick_ = inputs_[j].tick; break; }
         if (opt_.waveRetime && inWave(e.seq) && inWave(inputs_[partner_].seq)) {
             waveRetime_ = true;
             for (size_t j = partner_ + 1; j < inputs_.size(); j++) {
-                if (inputs_[j].player != e.player) continue;
+                if (inputs_[j].player != e.player || isPhantom(opt_.phantoms, inputs_[j].seq)) continue;
                 const bool fixed = std::find(opt_.noPartner.begin(), opt_.noPartner.end(), inputs_[j].seq) != opt_.noPartner.end();
                 if (fixed || !inWave(inputs_[j].seq)) { waveStop_ = j; break; }
                 waveFollow_.push_back(j);
@@ -323,9 +328,9 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
     if ((opt_.desync || shipAsked) && !dashPress()) {
         std::vector<uint32_t> idle = opt_.idlePresses;
         idle.insert(idle.end(), opt_.tapPresses.begin(), opt_.tapPresses.end());
-        next_ = nextActingInput(inputs_, index_, idle, opt_.noPartner);
+        next_ = nextActingInput(inputs_, index_, idle, opt_.noPartner, opt_.phantoms);
         if (next_ != kNoInput) {
-            after_ = nextActingInput(inputs_, next_, idle);
+            after_ = nextActingInput(inputs_, next_, idle, {}, opt_.phantoms);
             nextIdleRelease_ = inputs_[next_].edge == Edge::Press && std::find(idle.begin(), idle.end(), inputs_[next_].seq) != idle.end();
         }
     }
@@ -335,7 +340,7 @@ InputSearch::InputSearch(const BaselineRecord& base, const std::vector<InputEven
         if (inShip(next_) && inShip(after_)) {
             ship_ = true;
             fix1_ = after_;
-            const size_t second = nextActingInput(inputs_, fix1_, {}, opt_.noPartner);
+            const size_t second = nextActingInput(inputs_, fix1_, {}, opt_.noPartner, opt_.phantoms);
             if (second != kNoInput && inShip(second)) fix2_ = second;
             const long long h = (long long)inputs_[fix2_ != kNoInput ? fix2_ : fix1_].tick + opt_.shipHorizon;
             shipHorizonTick_ = int(std::min<long long>(h, opt_.hardLimitTick));
@@ -442,6 +447,18 @@ Query InputSearch::chosenQuery(int tau, bool confirm, bool repeat) const {
     return q;
 }
 
+// The inputs of the player keep their order (phantoms do not count: they are not in the way), and nothing that moved leaves the level.
+bool InputSearch::keepsOrder(const std::vector<InputEvent>& v) const {
+    size_t prev = kNoInput;
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].player != inputs_[index_].player || isPhantom(opt_.phantoms, v[i].seq)) continue;
+        if (prev != kNoInput && v[i].tick - v[prev].tick < std::min(inputs_[i].tick - inputs_[prev].tick, 1)) return false;
+        if (v[i].tick != inputs_[i].tick && (v[i].tick < 0 || v[i].tick > base_.endTick)) return false;
+        prev = i;
+    }
+    return true;
+}
+
 // ---- the desync rule: the downstream survival check ----------------------------------------------------------------------------------------------
 int InputSearch::desyncHorizon() const { return after_ == kNoInput ? INT_MAX : inputs_[after_].tick; }
 
@@ -454,14 +471,7 @@ std::optional<std::vector<InputEvent>> InputSearch::desyncInputs(int tau, int sh
         const size_t rel = pairedRelease(inputs_, next_);
         if (rel != kNoInput && shift >= inputs_[rel].tick - inputs_[next_].tick) v[rel].tick += shift;
     }
-    // the inputs of the player keep their order, and nothing that moved leaves the level
-    size_t prev = kNoInput;
-    for (size_t i = 0; i < v.size(); i++) {
-        if (v[i].player != inputs_[index_].player) continue;
-        if (prev != kNoInput && v[i].tick - v[prev].tick < std::min(inputs_[i].tick - inputs_[prev].tick, 1)) return std::nullopt;
-        if (v[i].tick != inputs_[i].tick && (v[i].tick < 0 || v[i].tick > base_.endTick)) return std::nullopt;
-        prev = i;
-    }
+    if (!keepsOrder(v)) return std::nullopt;
     std::stable_sort(v.begin(), v.end(), [](const InputEvent& a, const InputEvent& b) { return a.tick < b.tick; });
     return v;
 }
@@ -499,13 +509,7 @@ std::optional<std::vector<InputEvent>> InputSearch::shipMoved(int tau, const Mov
     v[next_].tick += m[0];
     v[fix1_].tick += m[1];
     if (fix2_ != kNoInput) v[fix2_].tick += m[2];
-    size_t prev = kNoInput;
-    for (size_t i = 0; i < v.size(); i++) {
-        if (v[i].player != inputs_[index_].player) continue;
-        if (prev != kNoInput && v[i].tick - v[prev].tick < std::min(inputs_[i].tick - inputs_[prev].tick, 1)) return std::nullopt;
-        if (v[i].tick != inputs_[i].tick && (v[i].tick < 0 || v[i].tick > base_.endTick)) return std::nullopt;
-        prev = i;
-    }
+    if (!keepsOrder(v)) return std::nullopt;
     std::stable_sort(v.begin(), v.end(), [](const InputEvent& a, const InputEvent& b) { return a.tick < b.tick; });
     return v;
 }
@@ -596,13 +600,7 @@ std::optional<std::vector<InputEvent>> InputSearch::waveMoved(int tau, const Mov
     v[index_].tick += tau;
     v[partner_].tick += m[0];
     for (size_t k = 0; k < waveFollow_.size(); k++) v[waveFollow_[k]].tick += k == 0 ? m[1] : m[2];
-    size_t prev = kNoInput;
-    for (size_t i = 0; i < v.size(); i++) {
-        if (v[i].player != inputs_[index_].player) continue;
-        if (prev != kNoInput && v[i].tick - v[prev].tick < std::min(inputs_[i].tick - inputs_[prev].tick, 1)) return std::nullopt;
-        if (v[i].tick != inputs_[i].tick && (v[i].tick < 0 || v[i].tick > base_.endTick)) return std::nullopt;
-        prev = i;
-    }
+    if (!keepsOrder(v)) return std::nullopt;
     std::stable_sort(v.begin(), v.end(), [](const InputEvent& a, const InputEvent& b) { return a.tick < b.tick; });
     return v;
 }
@@ -705,6 +703,12 @@ void InputSearch::acceptDesync(const Query& q, const Outcome& o) {
 }
 
 std::vector<InputEvent> InputSearch::trialInputs(const Query& q) const {
+    std::vector<InputEvent> list = movedTrialInputs(q);
+    dropCrossedPhantoms(list, inputs_, opt_.phantoms);
+    return list;
+}
+
+std::vector<InputEvent> InputSearch::movedTrialInputs(const Query& q) const {
     if (q.remove) return removedInputs(inputs_, index_);
     if (q.desync && dashPress()) return movedInputs(inputs_, index_, q.tau);
     if (q.ship) return *shipMoved(q.tau, Moves{q.nextShift, q.fix1, q.fix2});
@@ -770,7 +774,7 @@ int InputSearch::lastDifferingTick(const std::vector<InputEvent>& list) const {
     int last = 0;
     for (const auto& e : inputs_) {
         const auto it = at.find(e.seq);
-        if (it == at.end()) last = std::max(last, e.tick);
+        if (it == at.end()) { if (!isPhantom(opt_.phantoms, e.seq)) last = std::max(last, e.tick); }
         else if (it->second != e.tick) last = std::max({last, e.tick, it->second});
     }
     return last;

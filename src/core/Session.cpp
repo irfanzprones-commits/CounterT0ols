@@ -362,6 +362,7 @@ void SessionModel::begin(const SessionConfig& cfg, int tick, Hold holdNow) {
 bool SessionModel::onButton(int player, bool press, int tick, std::string_view source) {
     if (state_ != State::Active || !hasSeg() || player < 0 || player > 1) return false;
     if ((implied_[size_t(player)] != 0) == press) return false;  // not an effective change
+    if (!press && cancelStartHold(player, tick)) return false;
     if (tick < lastTick_) seg().flags |= SegFlag::UnreliableTick;  // counter must never go backwards (2.4)
     lastTick_ = std::max(lastTick_, tick);
     Event e;
@@ -379,6 +380,20 @@ bool SessionModel::onButton(int player, bool press, int tick, std::string_view s
     }
     macro_.events.push_back(e);
     implied_[size_t(player)] = press ? 1 : 0;
+    return true;
+}
+
+// A button that the segment began with, that was not held when the segment's checkpoint was made (or at the level start), and that is let go on the very first
+// tick: computeFinalRun would add a press for it and this release would land on the same tick, a zero-tick click nobody made. Take the start hold back instead.
+bool SessionModel::cancelStartHold(int player, int tick) {
+    const size_t p = size_t(player);
+    Segment& s = seg();
+    if (tick != s.startTick || !s.startHold[p]) return false;
+    if (s.parentBookmark >= 0 && macro_.bookmarks[size_t(s.parentBookmark)].hold[p]) return false;   // held into the checkpoint: a real release
+    for (const Event& e : macro_.events)
+        if (e.segment == uint32_t(cur_) && e.player == uint8_t(player)) return false;
+    s.startHold[p] = 0;
+    implied_[p] = 0;
     return true;
 }
 

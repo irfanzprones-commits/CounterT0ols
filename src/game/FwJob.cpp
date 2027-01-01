@@ -586,7 +586,7 @@ void FwAnalysisJob::finalize() {
     if (!res.complete) {
         int measured = 0;   // windows that say something (a stopped run that measured nothing must not replace the result the file already has)
         for (auto const& r : res.records)
-            if (int(r.input) >= m_opt.firstInput &&
+            if (int(r.input) >= m_opt.firstInput && r.note != gdfwr::fw::kZeroTickNote &&   // (an ignored zero-tick pair is not a measurement)
                 (r.status == gdfwr::fw::Status::Exact || r.status == gdfwr::fw::Status::AtLeast || r.status == gdfwr::fw::Status::Dead)) measured++;
         if (measured == 0) {
             m_nothing = true;
@@ -718,7 +718,7 @@ void FwAnalysisJob::buildFile() {
         if (m_range.bounded()) note += " Nothing after the end of the part is simulated.";
         store.notes.push_back(note);
         if (m_range.bounded()) {
-            const int nearEnd = int(std::count_if(store.records.begin(), store.records.end(), [&](auto const& r) { return r.tick > m_range.endTick - gdfwr::kSegmentEdgeTicks; }));
+            const int nearEnd = int(std::count_if(store.records.begin(), store.records.end(), [&](auto const& r) { return r.tick > m_range.endTick - gdfwr::kSegmentEdgeTicks && r.note != gdfwr::fw::kZeroTickNote; }));
             if (nearEnd > 0)
                 store.notes.push_back(std::to_string(nearEnd) + " input(s) lie less than 1 second (240 ticks) before the end of the analysed part: they are judged over less time, "
                                       "and their windows may read wider than they are.");

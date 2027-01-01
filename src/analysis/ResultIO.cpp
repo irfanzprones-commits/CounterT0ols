@@ -453,9 +453,9 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
 std::string toRunsCsv(const ResultStore& s) {
     std::string o = "input,edge,tick,run_tick,partner_tick,partner_run_tick,kind,verdict,proof,death_tick\n";
     for (const auto& w : s.records) {
-        int32_t partnerTick = -1;                       // the next input of the same player (also for a tap press, whose release only moves along once the press would pass it)
+        int32_t partnerTick = w.partnerTick;            // linked: the recorded partner (never a phantom pair). Else the next input of the same player (also for a tap press, whose release only moves along once the press would pass it)
         const size_t acting = nextActingInput(s.inputs, w.input, s.tapSeqs);
-        for (size_t j = size_t(w.input) + 1; j < s.inputs.size(); j++)
+        for (size_t j = size_t(w.input) + 1; partnerTick < 0 && j < s.inputs.size(); j++)
             if (s.inputs[j].player == w.player) { partnerTick = s.inputs[j].tick; break; }
         for (const auto& m : w.runs) {
             // a downstream survival check moves the next input that does something, which in a tap mode is not the next one in the list

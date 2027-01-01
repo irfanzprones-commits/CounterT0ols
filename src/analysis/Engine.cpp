@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <ctime>
 
+#include "ZeroTick.hpp"
+
 namespace gdfwr::fw {
 
 const char* phaseName(Phase p) {
@@ -161,10 +163,12 @@ bool Engine::planBaseline() {
     return true;
 }
 
+// A zero-tick click is screened whatever the settings say: it may only be ignored as a neighbour once it is proven to change nothing.
+bool Engine::isZeroTick(const Click& c) const { return c.release != kNoInput && inputs_[c.press].tick == inputs_[c.release].tick; }
+
 bool Engine::planDead() {
-    if (!opt_.pruneDead) { startSearchPhase(); return false; }
     if (!probe_) {
-        while (deadIdx_ < clicks_.size() && !inRange(clicks_[deadIdx_].press)) deadIdx_++;
+        while (deadIdx_ < clicks_.size() && !isZeroTick(clicks_[deadIdx_]) && !(opt_.pruneDead && inRange(clicks_[deadIdx_].press))) deadIdx_++;
         if (deadIdx_ >= clicks_.size()) {
             if (candidates_.empty()) { startSearchPhase(); return false; }
             // the proof: the macro without ALL candidates, from 0% to the end of the level
@@ -222,7 +226,7 @@ void Engine::feedDeadProof(const TrialReport& rep) {
             const uint32_t pseq = inputs_[c.press].seq;
             deadSeqs_.insert(pseq);
             if (c.release != kNoInput) deadSeqs_.insert(inputs_[c.release].seq);
-            deadNote_[pseq] = "removing the click changes nothing after tick " + std::to_string(removed[i].last);
+            deadNote_[pseq] = isZeroTick(c) ? std::string(kZeroTickNote) : "removing the click changes nothing after tick " + std::to_string(removed[i].last);
         }
         candidates_.clear();
         startSearchPhase();
@@ -242,6 +246,18 @@ void Engine::feedDeadProof(const TrialReport& rep) {
 
 void Engine::prepareSearch() {
     searchPrepared_ = true;
+    // Zero-tick pairs: the proven ones are phantoms, the others stay ordinary clicks.
+    int real = 0;
+    for (const Click& c : clicks_) {
+        if (!isZeroTick(c)) continue;
+        if (!deadSeqs_.count(inputs_[c.press].seq)) { real++; continue; }
+        opt_.search.phantoms.push_back(inputs_[c.press].seq);
+        opt_.search.phantoms.push_back(inputs_[c.release].seq);
+    }
+    std::sort(opt_.search.phantoms.begin(), opt_.search.phantoms.end());
+    if (!opt_.search.phantoms.empty())
+        store_.notes.push_back(std::to_string(opt_.search.phantoms.size() / 2) + " zero-tick press+release pair(s) change nothing and were ignored: they are not measured and do not limit the clicks around them.");
+    if (real) store_.notes.push_back(std::to_string(real) + " zero-tick press+release pair(s) do change the run, so they are treated as real clicks.");
     // The wave rule: which inputs are applied in the wave (the route of the baseline says so). A pair of them moves its partner by what keeps the height (Search.hpp).
     if (opt_.waveRule && opt_.search.model == WindowModel::Linked) {
         if (!env_.reportsMode) {
@@ -322,7 +338,7 @@ void Engine::prepareSearch() {
     if (resume_ && resume_->inputs == inputs_ && resume_->header.baselineDigest == baseline_->digest() && store_.header.options.sameMeasurement(resume_->header.options)) {
         int kept = 0;
         for (const auto& r : resume_->records) {
-            if (r.input >= inputs_.size() || !inRange(r.input)) continue;
+            if (r.input >= inputs_.size() || !inRange(r.input) || nearPhantom(r.input)) continue;   // a phantom may have clamped the old window
             if (dash.count(r.seq) && resume_->isTap(r.seq)) continue;                    // measured before the dash orb rule: measure again
             if (oldDashPress(r)) continue;                                               // measured before the dash press rule
             if (r.status != Status::Exact && r.status != Status::AtLeast) continue;     // Dead is found again by the dead phase; Unknown / Unstable are measured again
@@ -337,7 +353,7 @@ void Engine::prepareSearch() {
     if (carry_ && carry_->inputs == inputs_ && carry_->header.baselineDigest == baseline_->digest() && store_.header.options.sameMeasurement(carry_->header.options)) {
         int kept = 0;
         for (const auto& r : carry_->records) {
-            if (r.input >= inputs_.size() || inRange(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq)) || oldDashPress(r)) continue;
+            if (r.input >= inputs_.size() || inRange(r.input) || nearPhantom(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq)) || oldDashPress(r)) continue;
             // v0.5.11: a window that was stopped under a lower preset says nothing about this one, and it is outside the measured range: it is left out
             if (r.freeSkipped() && framesClass(carry_->headlineTime(r).frames) <= (opt_.search.freeAbove > 0 ? opt_.search.freeAbove : 24)) continue;
             store_.records.push_back(r);
@@ -345,9 +361,10 @@ void Engine::prepareSearch() {
         }
         if (kept) store_.notes.push_back(std::to_string(kept) + " windows outside the measured section were kept from the earlier result.");
     }
-    // dead clicks need no search
-    for (size_t i : todo_) {
+    // dead clicks need no search. Phantom pairs get their record whether or not they are in the measured range: it is what tells the result view to leave them out.
+    for (size_t i = 0; i < inputs_.size(); i++) {
         if (!deadSeqs_.count(inputs_[i].seq)) continue;
+        if (!isPhantom(opt_.search.phantoms, inputs_[i].seq) && !std::binary_search(todo_.begin(), todo_.end(), i)) continue;
         WindowRecord w;
         const InputEvent& e = inputs_[i];
         w.input = uint32_t(i); w.player = e.player; w.edge = e.edge; w.tick = e.tick; w.seq = e.seq;
@@ -360,6 +377,23 @@ void Engine::prepareSearch() {
         w.rawBasis = RawBasis::NotApplicable;
         store_.records.push_back(std::move(w));
     }
+}
+
+// Is there a phantom pair within a few inputs of the same player (as far as any rule looks: partner, next, after, wave re-timing)?
+bool Engine::nearPhantom(size_t index) const {
+    if (opt_.search.phantoms.empty()) return false;
+    constexpr int kReach = 6;
+    const uint8_t player = inputs_[index].player;
+    if (isPhantom(opt_.search.phantoms, inputs_[index].seq)) return true;
+    for (int step : {-1, 1}) {
+        int seen = 0;
+        for (long long j = (long long)index + step; j >= 0 && j < (long long)inputs_.size() && seen < kReach; j += step) {
+            if (inputs_[size_t(j)].player != player) continue;
+            if (isPhantom(opt_.search.phantoms, inputs_[size_t(j)].seq)) return true;
+            seen++;
+        }
+    }
+    return false;
 }
 
 bool Engine::planSearch() {
@@ -410,7 +444,7 @@ void Engine::startGridPhase() {
     for (int tick : opt_.gridTicks) {
         bool found = false;
         for (size_t i = 0; i < inputs_.size(); i++)
-            if (inputs_[i].tick == tick && !opt_.skipSeqs.count(inputs_[i].seq)) { chosen.insert(uint32_t(i)); found = true; }
+            if (inputs_[i].tick == tick && !opt_.skipSeqs.count(inputs_[i].seq) && !isPhantom(opt_.search.phantoms, inputs_[i].seq)) { chosen.insert(uint32_t(i)); found = true; }
         if (!found) { g.note = "the macro has no click at tick " + std::to_string(tick); return; }
     }
     if (chosen.size() > size_t(kGridMaxInputs)) { g.note = "at most " + std::to_string(kGridMaxInputs) + " clicks can be tested together, " + std::to_string(chosen.size()) + " were given"; return; }
@@ -437,6 +471,7 @@ bool Engine::planGrid() {
         int prev[2] = {-1, -1};
         for (size_t i = 0; fits && i < list.size(); i++) {
             const int p = list[i].player;
+            if (isPhantom(opt_.search.phantoms, list[i].seq)) continue;
             if (prev[p] >= 0 && list[i].tick - list[size_t(prev[p])].tick < std::min(1, inputs_[i].tick - inputs_[size_t(prev[p])].tick)) fits = false;
             prev[p] = int(i);
         }
@@ -447,6 +482,7 @@ bool Engine::planGrid() {
             continue;
         }
         std::stable_sort(list.begin(), list.end(), [](const InputEvent& a, const InputEvent& b) { return a.tick < b.tick; });
+        dropCrossedPhantoms(list, inputs_, opt_.search.phantoms);
         pending_.inputs = std::move(list);
         gridLastChanged_ = last;
         TrialRequest rq;

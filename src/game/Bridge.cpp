@@ -131,7 +131,9 @@ Hold holdState(GJBaseGameLayer* l, Hold implied) {
 void syncHold(PlayLayer* pl, Hold want) {
     if (!pl) return;
     setHeld(pl->m_player1, want[0] != 0);
+    // In a one-player level the one button drives both players of a dual: player 2 must not keep the flag of the attempt before the load.
     if (isTwoPlayer(pl)) setHeld(pl->m_player2, want[1] != 0);
+    else setHeld(pl->m_player2, want[0] != 0 && pl->m_gameState.m_isDualMode);
 }
 
 // Part 5, step 1: "step the physics loop directly". One call = one tick, no rendering. How the game is advanced depends on

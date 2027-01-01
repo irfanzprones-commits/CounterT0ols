@@ -87,6 +87,9 @@ inline constexpr int kLaterLimitTapTicks = 240;
 // before the rule and is measured again.
 inline constexpr const char* kDashPressNote = "dash press: judged up to its release";
 
+// The note of a zero-tick press+release that was proven to change nothing (ZeroTick.hpp). Its two records are Dead; the result screen and the rings leave it out.
+inline constexpr const char* kZeroTickNote = "zero-tick press+release: removing it changes nothing at any tick";
+
 // In the note of a window whose search was stopped early because the click is free (SearchOptions::freeAbove). Its width is a lower bound.
 inline constexpr const char* kFreeClickNote = "free click: not measured further";
 

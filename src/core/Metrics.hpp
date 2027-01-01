@@ -72,6 +72,7 @@ struct ReplayRing {
     int ticks = 0;            // its physics ticks
     bool tapRelease = false;  // the release of a tap click (not measured, not part of a spam rhythm)
     bool spam = false;        // v0.5.8: the number is the one of its spam section, not this input's own
+    bool zeroTick = false;    // one half of an ignored zero-tick press+release: insensitive, and not part of a spam rhythm
     int maxWindow = kRingMaxWindow;   // v0.5.11: the cap of the plan this ring belongs to
 };
 struct ReplayPlan {

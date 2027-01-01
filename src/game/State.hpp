@@ -258,6 +258,7 @@ struct State {
     SilentCfg cfgBase;
     bool warmupBad = false;                // v0.4.4: a warm-up call of the last restartForSim took a physics step (the set-up is not what it says)
     bool practiceWas = false;
+    bool inReset = false;                  // inside the game's resetLevel(): a button change it makes while restoring is not an input of the player (Hooks.cpp)
     bool fastSim = false;                  // v0.5.13: set by RealEngineSimulator::runTrial for the length of one call (TrialRequest::fast)
     bool practiceForced = false;           // Use Practice Mode: the silent replay is in Practice Mode (checkpoints need it), whatever SilentCfg::practiceOff says
     long actionTicks = 0;                  // ticks after which the action manager was advanced (diagnostics / tests)

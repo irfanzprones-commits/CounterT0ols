@@ -435,6 +435,8 @@ struct EndPortalObject : GameObject {};
 namespace geode { template <class T, class U> T typeinfo_cast(U* p) { return dynamic_cast<T>(p); } }
 template <class T> struct CCArrayExtImpl { std::vector<T> v; auto begin() { return v.begin(); } auto end() { return v.end(); } };
 template <class T> CCArrayExtImpl<T> CCArrayExt(cocos2d::CCArray* a) { CCArrayExtImpl<T> r; if (a) for (auto* p : a->m_items) r.v.push_back(static_cast<T>(p)); return r; }
+class SFXTriggerGameObject;
+class EnterEffectInstance;
 class GJBaseGameLayer : public cocos2d::CCLayer {
 public:
     PlayerObject* m_player1 = nullptr; PlayerObject* m_player2 = nullptr;
@@ -449,6 +451,13 @@ public:
     virtual void handleButton(bool, int, bool) {}
     void lightningFlash(cocos2d::CCPoint, cocos2d::CCPoint, cocos2d::ccColor3B, float, float, int, bool, float) {}   // v0.5.12-alpha.1 (effect hooks)
     void playExitDualEffect(PlayerObject*) {}
+    void updateShaderLayer(float) {}                       // FastSim.cpp (work left out of fast silent runs)
+    void updateAudioVisualizer() {}
+    void updateGradientLayers() {}
+    void processSFXObjects() {}
+    void activateSFXTrigger(SFXTriggerGameObject*) {}
+    void processAreaTintGroupAction(cocos2d::CCArray*, EnterEffectInstance*, cocos2d::CCPoint, bool) {}
+    virtual void updateDebugDraw() {}
     virtual void playGravityEffect(bool) {}
     virtual void processCommands(float, bool, bool) {}  // 2.2091 (dt, isHalfTick, isLastTick)
     bool m_started = false;                    // 2.2091 GJBaseGameLayer
@@ -497,6 +506,8 @@ public:
     virtual void checkForEnd() {}
     virtual void startMusic() {}               // v0.5.13 (FastSim.cpp)
     virtual void playPracticeMusic() {}
+    void updateProgressbar() {}
+    virtual void updateTimeLabel(int, int, bool) {}
     void spawnCircle() {}
     bool m_isPaused = false;                   // 2.2091 PlayLayer
 #ifndef GDFWR_STUB_NO_ATTEMPT_MEMBERS

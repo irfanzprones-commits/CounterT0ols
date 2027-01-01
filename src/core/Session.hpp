@@ -133,6 +133,7 @@ public:
     GdfwrFile finish(std::string gameVersion);
 
 private:
+    bool cancelStartHold(int player, int tick);
     bool hasSeg() const { return cur_ >= 0 && size_t(cur_) < macro_.segments.size(); }  // never index segments without this
     void newSegment(int tick, StartKind kind, int parent, int parentBookmark, Hold hold, uint8_t flags);
     void endSegment(int tick, EndReason why);

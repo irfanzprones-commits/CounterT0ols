@@ -40,7 +40,9 @@ class $modify(GdfwrBaseLayer, GJBaseGameLayer) {
             if (S.replay.active && !S.sim.active && button == gdfwr::kJump && S.trace.recording) S.trace.noteForeign(G::tickOf(this), down);
             return;
         }
-        if (S.sim.active || button != gdfwr::kJump || !S.session.capturing() || !isThePlayLayer(this)) {
+        // A change made DURING resetLevel() belongs to restoring the player, not to the recording: the segment is not open yet (it would be written into the one
+        // that just ended). What is really held afterwards is read from the player in resetLevel below and becomes the new segment's startHold.
+        if (S.sim.active || S.inReset || button != gdfwr::kJump || !S.session.capturing() || !isThePlayLayer(this)) {
             GJBaseGameLayer::handleButton(down, button, isPlayer1);
             return;
         }
@@ -131,7 +133,9 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         }
         else G::dropReplayHud();   // v0.4.7: no playback is running, so no ring of an earlier one may be on screen in the new attempt (end screen "Replay", death, restart)
         if (S.session.unfinished()) S.session.noteFps(S.fpsAvg, S.fpsMin);
+        S.inReset = true;
         PlayLayer::resetLevel();
+        S.inReset = false;
         if (!S.replay.active) G::safeDisarm();   // v0.5.9: a fresh attempt. AFTER the game's reset, so that nothing the old one writes there gets through
         G::noteLevelReset(this);   // v0.5.1: a loaded checkpoint brings its tick back
         int after = G::tickOf(this);
