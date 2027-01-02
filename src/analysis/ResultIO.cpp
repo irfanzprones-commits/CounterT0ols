@@ -413,7 +413,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
             o += "     \"headlineRtFrames\": " + num(t.frames) + ", \"headlineRtMs\": " + num(t.ms()) + ",\n";
         }
         o += std::string("     \"headlineBasis\": ") + (w.headlineFromEff ? "\"effective\"" : "\"raw\"") + ",\n";
-        o += "     \"headlineTicks\": " + std::to_string(w.headlineTicks()) + ", \"desyncTicks\": " + std::to_string(w.desyncTicks()) + ", \"desyncNextTick\": " + std::to_string(w.desyncNextTick) + ", \"range\": [" + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "], \"resolution\": " + std::to_string(w.resolution) +
+        o += "     \"headlineTicks\": " + std::to_string(w.headlineTicks()) + ", \"desyncTicks\": " + std::to_string(w.desyncTicksTotal()) + ", \"desyncNextTick\": " + std::to_string(w.desyncNextTick) + ", \"range\": [" + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "], \"resolution\": " + std::to_string(w.resolution) +
              ", \"horizon\": " + esc(w.toCompletion ? "completion" : "screen:" + std::to_string(w.screenHorizon)) + ", \"trials\": " + std::to_string(w.trials) +
              ", \"screenFalsePasses\": " + std::to_string(w.screenFalsePasses) + ", \"note\": " + esc(w.note) + ",\n     \"samples\": [";
         for (size_t k = 0; k < w.samples.size(); k++) {
@@ -427,6 +427,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
             if (m.flags & SampleFlag::ScreenFalsePass) o += ",\"screenFalsePass\":true";
             if (m.flags & SampleFlag::Desync) o += ",\"desync\":true";
             if (m.flags & SampleFlag::Assumed) o += ",\"assumed\":true";
+            if (m.flags & SampleFlag::RouteDiff) o += ",\"routeDiff\":true,\"routeIndex\":" + std::to_string(m.routeIndex);
             o += "}";
         }
         o += "],\n     \"runs\": [";
@@ -528,7 +529,7 @@ std::string toCsv(const ResultStore& s, const ExportDifficulty* difficulty) {
              std::to_string(w.headlineTicks()) + "," + rawBasisName(w.rawBasis) + "," + std::to_string(w.rawOrigin) + "," + std::to_string(w.effectiveTicks()) + "," +
              std::to_string(w.effective.pieceCount()) + "," + limitName(w.limitEarly) + "," + limitName(w.limitLate) + "," + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "," +
              (w.toCompletion ? "completion" : "screen") + "," + std::to_string(w.trials) + "," + std::to_string(w.screenFalsePasses) + "," +
-             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + "," + std::to_string(w.rawTicks()) + "," + (w.headlineFromEff ? "effective" : "raw") + difficultyColumns(w.input) + "\n";
+             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicksTotal()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + "," + std::to_string(w.rawTicks()) + "," + (w.headlineFromEff ? "effective" : "raw") + difficultyColumns(w.input) + "\n";
     }
     notMeasuredRows(s.inputs.size());
     return o;

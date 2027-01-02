@@ -1,6 +1,7 @@
 // The route signature: the ordered list of things that happened to the players that define "the same run" (design plan, "Route signature").
-// Order must match; exact timing need not. The adapter decides WHICH events it can observe (see EnvironmentInfo::routeCoverage); this file only
-// compares what it reports. A route can only prove "different"; it never proves "the same" beyond the coverage it was recorded with.
+// For object interactions order must match; exact timing need not. Player-state transitions only fail the comparison between runs that must be identical (baseline
+// replays, dead click proofs, checkpoints): for a moved click that stays alive they are information (Judge.hpp, v0.5.15-alpha.1). The adapter decides WHICH events it
+// can observe (see EnvironmentInfo::routeCoverage); this file only compares what it reports. A route can only prove "different"; it never proves "the same" beyond the coverage it was recorded with.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -53,6 +54,25 @@ struct RouteDiff {
 // `mustHaveTick` >= 0: every baseline event with tick <= mustHaveTick must be present in the trial even in Prefix mode (a trial that skipped an event
 // is found even when it stopped early).
 RouteDiff compareRoutes(const Route& baseline, const Route& trial, RouteCheck mode, int mustHaveTick = -1);
+
+// ---- the settled player state (v0.5.15-alpha.1) ------------------------------------------------------------------------------------------------
+// Player-state transitions (Mode .. TimeWarp) say what is ACTIVE; the order in which two of them happen can change when an orb is clicked a few ticks earlier, without the
+// run becoming another run. Object interactions (Orb and up) are not state: they are still compared in order.
+constexpr bool isStateKind(uint16_t kind) { return kind < RouteKind::Orb; }
+Route objectEvents(const Route& r);   // the object interactions of `r`, in order
+// A transition this close to the checkpoint may happen a little earlier or later in the trial than in the baseline.
+inline constexpr int kRouteSettleSlack = 60;
+struct StateDiff {
+    bool equal = true;
+    uint8_t player = 0;
+    uint16_t kind = 0;
+    bool haveExpected = false, haveGot = false;   // false: no transition of this kind happened (a speed that never changed has no known value)
+    int32_t expected = 0, got = 0;                // the baseline's value at the checkpoint and the trial's at the end of its run
+};
+// The state that is active at the END of the trial against the baseline's state at `checkpointTick` (< 0: at the end of the baseline). A value the baseline held at any
+// time within kRouteSettleSlack ticks of the checkpoint counts as equal.
+StateDiff compareSettledState(const Route& baseline, const Route& trial, int checkpointTick);
+std::string describeStateDiff(const StateDiff& d);
 
 std::string describeRouteEvent(const RouteEvent& e);
 std::string describeRouteDiff(const RouteDiff& d);

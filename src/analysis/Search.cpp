@@ -9,6 +9,24 @@
 
 namespace gdfwr::fw {
 
+namespace {
+// a pass that carries one of these is not "clean": the coarse search never counts untested offsets next to it
+constexpr uint8_t kUncleanPass = SampleFlag::Desync | SampleFlag::RouteDiff;
+
+std::string signedOffset(int v) { return (v > 0 ? "+" : "") + std::to_string(v); }
+// "-5..-2, +5" from offsets in ascending order
+std::string offsetRanges(const std::vector<int>& v) {
+    std::string out;
+    for (size_t i = 0; i < v.size();) {
+        size_t j = i;
+        while (j + 1 < v.size() && v[j + 1] == v[j] + 1) j++;
+        out += (out.empty() ? "" : ", ") + signedOffset(v[i]) + (j > i ? ".." + signedOffset(v[j]) : std::string());
+        i = j + 1;
+    }
+    return out;
+}
+}  // namespace
+
 const char* horizonPolicyName(HorizonPolicy p) {
     switch (p) {
         case HorizonPolicy::Screen: return "screen";
@@ -188,7 +206,7 @@ std::optional<bool> InputSearch::immediateAt(int tau) const {
 bool InputSearch::inferable(int a, int b) const {
     for (int t : {a, b}) {
         const auto it = samples_.find(t);
-        if (it == samples_.end() || !pass_.contains(t) || (it->second.flags & SampleFlag::Desync)) return false;
+        if (it == samples_.end() || !pass_.contains(t) || (it->second.flags & kUncleanPass)) return false;
     }
     // a tap press moves alone before its release and as a pair from there on: two different kinds of run, never bridged
     if (tapPress_ && partner_ != kNoInput && a < holdTicks_ && b >= holdTicks_) return false;
@@ -676,6 +694,8 @@ bool InputSearch::beginDesyncCheck(int tau) {
     add(0);
     add(tau);
     for (int k = 1; k <= opt_.desyncRange; k++) { add(-k); add(k); }
+    // v0.5.15-alpha.1: and around the click's own offset. Added last, so a move that passed before is still the first one that passes.
+    for (int k = 1; k <= kDesyncOffsetSpread; k++) { add(tau - k); add(tau + k); }
     const auto q = nextDesyncQuery();
     if (!q) return beginWaveRetime(tau);
     pending_ = *q;
@@ -700,6 +720,19 @@ void InputSearch::acceptDesync(const Query& q, const Outcome& o) {
     else desyncShift_[q.tau] = q.nextShift;
     if (q.ship) shipMoves_[q.tau] = Moves{q.nextShift, q.fix1, q.fix2};
     pass_.add(q.tau);
+    noteRoute(q.tau, o);
+}
+
+void InputSearch::noteRoute(int tau, const Outcome& o) {
+    SampleRec& s = samples_[tau];
+    if (o.pass() && o.routeNote != RouteNote::None) {
+        s.flags |= SampleFlag::RouteDiff;
+        s.routeIndex = o.routeIndex;
+        routeNotes_[tau] = {o.routeNote, o.note};
+    } else {
+        s.flags &= uint8_t(~SampleFlag::RouteDiff);
+        routeNotes_.erase(tau);
+    }
 }
 
 std::vector<InputEvent> InputSearch::trialInputs(const Query& q) const {
@@ -937,7 +970,7 @@ std::optional<Query> InputSearch::next() {
                     ext_[s].active = outer != 0 && inReach && it != screen_.end() && it->second.pass() && !demoted_.count(outer);
                     ext_[s].next = cand;
                     if (coarse_ && ext_[s].active) {
-                        if (!(it->second.pass() && !(samples_.at(outer).flags & SampleFlag::Desync))) { ext_[s].from = outer; ext_[s].fine = true; ext_[s].farTau.reset(); }
+                        if (!(it->second.pass() && !(samples_.at(outer).flags & kUncleanPass))) { ext_[s].from = outer; ext_[s].fine = true; ext_[s].farTau.reset(); }
                         else jumpFrom(s, outer);
                     }
                 }
@@ -996,6 +1029,7 @@ void InputSearch::recordScreen(const Query& q, const Outcome& o) {
     if (o.verdict == Verdict::Death && !o.killer.empty()) killers_[tau] = o.killer; else killers_.erase(tau);
     if (o.pass()) pass_.add(tau);
     else if (o.verdict == Verdict::Invalid) { unknown_ = true; if (unknownWhy_.empty()) unknownWhy_ = "a trial could not be judged: " + o.note; }
+    noteRoute(tau, o);
 }
 
 void InputSearch::advanceExtension(int tau, const Outcome& o) {
@@ -1026,7 +1060,7 @@ void InputSearch::advanceExtension(int tau, const Outcome& o) {
             return;
         }
         const int cand = tau + step;
-        if (!x.farTau && !(samples_.at(tau).flags & SampleFlag::Desync)) { jumpFrom(s, tau); return; }
+        if (!x.farTau && !(samples_.at(tau).flags & kUncleanPass)) { jumpFrom(s, tau); return; }
         if (s == 0 ? cand >= reachEarly_ : cand <= reachLate_) x.next = cand; else x.active = false;
         return;
     }
@@ -1103,6 +1137,7 @@ void InputSearch::feed(const Query& q, const Outcome& o) {
             noteFailure(q, o);
             beginDesyncCheck(q.tau);       // the later ticks of the recording no longer work: does the click itself still survive?
         }
+        if (o.verdict != Verdict::Invalid) noteRoute(q.tau, o);   // a failed run only takes the flag away
         return;
     }
     recordScreen(q, o);
@@ -1357,6 +1392,23 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
         const std::string why = "wave re-timing: these offsets hold when the later wave clicks are turned at other ticks; followed for up to " + std::to_string(kWaveRetimeTurns) +
                                 " clicks after the next one, not to the end of the level: " + ts;
         w.note = w.note.empty() ? why : w.note + "; " + why;
+    }
+    if (!routeNotes_.empty()) {
+        std::vector<int> order, state;
+        std::string first;
+        for (const auto& [t, n] : routeNotes_) {
+            if (!pass_.contains(t)) continue;
+            if (n.first == RouteNote::Order) order.push_back(t);
+            else { state.push_back(t); if (first.empty()) first = "offset " + signedOffset(t) + ", " + n.second; }
+        }
+        if (!order.empty()) {
+            const std::string why = "route (information only, counted): offsets " + offsetRanges(order) + " survive with the player-state changes in another order than recorded";
+            w.note = w.note.empty() ? why : w.note + "; " + why;
+        }
+        if (!state.empty()) {
+            const std::string why = "route (information only, counted): offsets " + offsetRanges(state) + " survive but END IN ANOTHER PLAYER STATE than recorded (" + first + ")";
+            w.note = w.note.empty() ? why : w.note + "; " + why;
+        }
     }
     if (bufferedOrigin_ > 0) {
         const std::string why = "the press waits " + std::to_string(bufferedOrigin_) + " ticks in the buffer (it acts at tick " + std::to_string(tick_ + bufferedOrigin_) +

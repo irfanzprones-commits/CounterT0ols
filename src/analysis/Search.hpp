@@ -9,6 +9,8 @@
 //   3. CONFIRM  the samples that decide the window (the outermost pass of every piece, and every sample of a piece of confirmSmall ticks or fewer;
 //               all passes when thorough) are re-run to the END OF THE LEVEL with no early stop. A screening pass that fails here is demoted.
 //   4. REPEAT   both samples of every edge are run again; a different answer makes the window Unstable.
+// ROUTE (v0.5.15-alpha.1). "On route" in the rules below means: the same object interactions. A run that stays alive with its player-state transitions in another order, or
+// even with another state active at its end, still passes; the sample carries SampleFlag::RouteDiff and the window's note says which of the two it was (Judge.hpp).
 // The raw window is then derived by a counterfactual: a press acts immediately iff the physical state one tick after it differs from the run
 // without the click. Presses that wait (hold-to-rejump, orb buffering) do not; they widen the effective window only.
 // Nothing outside the searched range is claimed: a passing island further out than the range can be missed, and the record says what range was tested.
@@ -87,7 +89,8 @@
 // that fails the normal search (or passes screening and fails the run to the end) is checked again:
 //   NEXT   = the next input of the same player that does something (the release of a tap press does nothing and is skipped)
 //   AFTER  = the one after NEXT
-// The offset is a DESYNC TICK when, for NEXT as recorded or moved by a few ticks (the normal search's own moves, 0, the offset, and -desyncRange .. +desyncRange), the run is
+// The offset is a DESYNC TICK when, for NEXT as recorded or moved by a few ticks (the normal search's own moves, 0, the offset, -desyncRange .. +desyncRange, and then
+// offset - kDesyncOffsetSpread .. offset + kDesyncOffsetSpread, so that neighbouring offsets reach the same ticks of NEXT), the run is
 // alive and on route up to and including the tick of AFTER (to the end of the level when there is no AFTER). It counts in the window like any passing offset, and its sample
 // carries SampleFlag::Desync and the move of NEXT (partnerTau). A death before NEXT can matter fails the offset without further runs. What happens after AFTER belongs to
 // later windows and is not looked at, so a desync tick does NOT say that the rest of the recording still works. This rule supersedes THE LEFTOVER HALF TICK: every offset is
@@ -176,6 +179,8 @@ struct SearchOptions {
 
 // Pieces of up to this many ticks have every pass confirmed when the desync rule is on (the same size up to which a ring is drawn).
 inline constexpr int kDesyncLabelTicks = 24;
+// Desync rule: NEXT is also tried this far either side of the click's own offset. 4, not 2: with offsets +2 .. +6 failing around one click, +2 has to reach +6 too.
+inline constexpr int kDesyncOffsetSpread = 4;
 // Wave re-timing: a re-flown wave is followed up to this many clicks after the partner.
 inline constexpr int kWaveRetimeTurns = 3;
 
@@ -322,6 +327,7 @@ private:
     bool beginWaveRetime(int tau);                                 // true: a run is now pending
     std::optional<Query> nextWaveQuery();
     void acceptDesync(const Query& q, const Outcome& o);
+    void noteRoute(int tau, const Outcome& o);                     // v0.5.15-alpha.1: flag (or unflag) the sample with what the DECIDING run's route said
     // the ship rule
     using Moves = std::array<int, 3>;                              // how far the partner, F1 and F2 move
     struct ShipFailure { Moves m; int deathTick; };
@@ -394,6 +400,7 @@ private:
     std::vector<RunRec> runs_;                    // v0.4.15: every run, in order
     std::map<int, std::string> killers_;          // offset -> what killed the player there (only when the simulator says; it ends up in the note of the window)
     std::set<int> confirmed_;
+    std::map<int, std::pair<RouteNote, std::string>> routeNotes_;   // offset -> the route difference of the passing run that decided it
     std::set<int> demoted_;                       // passed screening, failed the run to the end
     std::set<int> localTaus_;                     // v0.4.8: offsets whose deciding run was a local one (residualLocal): a pass among them is proven only until the next click
     bool freeStop_ = false;                       // the search was stopped because the click is free (taken back if a confirming run shrinks the window again)

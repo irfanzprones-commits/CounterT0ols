@@ -1,3 +1,12 @@
+# 0.5.15-alpha.1 - surviving clicks are no longer rejected as "route"
+**Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs). The level of the report (RIVERS OF NAZARETH L) was not replayed; the new tests script its reported runs.
+- **The report.** Orb clicks a few ticks early stayed alive but read `route`, so a window of 2424-2430 was shown as 2428-2430.
+- **Fixed.** A run that survives passes even when its mode, gravity, direction, mirror, speed, dual or time warp changes differ from the recording. The window's note says whether only the order differs or the run ends in another state. Object interactions, the dash check and deaths are judged as before.
+- **Wider effect.** A moved click that misses a portal and stays alive until the end of its run now counts too. Read the note of the window (`END IN ANOTHER PLAYER STATE`).
+- **Desync partner.** The next click is also tried up to 4 ticks either side of the click's own offset, so neighbouring offsets reach the same ticks. More runs for each failing offset.
+- **`desync_ticks`** (CSV and JSON) counts every piece of the window, as the note does, not only the headline piece.
+- **Analyze again.** Stored results keep their old numbers. A resumed result measures windows with a `route` rejection again.
+
 # 0.5.15 - one end screen, ring sound on its own channels, pause button placement
 **Not run in Geometry Dash** (glue syntax check against stubs).
 - **Stacked end screens.** Runs of an analysis could leave end calls behind that fired in the next attempt (platformer levels had no hook at all). They are cancelled when the level is handed back and ignored if they still arrive; a second end screen is never made.

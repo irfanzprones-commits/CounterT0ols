@@ -22,7 +22,8 @@ enum class RawBasis : uint8_t {
 };
 const char* rawBasisName(RawBasis b);
 
-namespace SampleFlag { inline constexpr uint8_t Confirmed = 1, ScreenFalsePass = 2, Repeated = 4, Desync = 8, Assumed = 16; }   // Desync: passes the downstream survival check only (Search.hpp)
+namespace SampleFlag { inline constexpr uint8_t Confirmed = 1, ScreenFalsePass = 2, Repeated = 4, Desync = 8, Assumed = 16, RouteDiff = 32; }   // Desync: passes the downstream survival check only (Search.hpp)
+// v0.5.15-alpha.1, RouteDiff: passes, although its player-state transitions differ from the recording's (Judge.hpp, RouteNote). Information only.
 // v0.5.10, Assumed: NOT run, counted by the coarse-to-fine rule (Search.hpp)
 // v0.4.6: `SampleRec::partnerTau` when the partner moved by the same offset as the click itself (every sample of every older result, and every sample of a click
 // that the wave rule does not touch).
@@ -32,7 +33,7 @@ struct SampleRec {                // one tested offset
     Verdict verdict = Verdict::Invalid;
     PassProof proof = PassProof::None;
     int32_t deathTick = -1;       // Death
-    int32_t routeIndex = -1;      // Diverged: the first differing route event
+    int32_t routeIndex = -1;      // Diverged, or a pass with SampleFlag::RouteDiff: the first differing route event
     uint8_t flags = 0;
     // v0.4.6 (the wave rule, Search.hpp): how far the PARTNER click moved in the run that decided this sample. kPartnerAsTau = by `tau`, as in every older result.
     int16_t partnerTau = kPartnerAsTau;
@@ -145,6 +146,8 @@ struct WindowRecord {
     int headlineTicks() const;    // 0 when nothing can be claimed (Unknown / Unstable / Dead / raw unresolved)
     int effectiveTicks() const;
     int desyncTicks() const;      // how many of the headlineTicks() are desync ticks
+    int desyncTicksTotal() const; // v0.5.15-alpha.1: desync ticks of ALL pieces, the ones the note lists (the desync_ticks column of the exports)
+    bool hasRouteRejection() const;   // some offset is Diverged on a route event: a window measured before v0.5.15-alpha.1 may be too narrow and is measured again
     bool headlineAtLeast() const { return status == Status::AtLeast; }
     bool freeSkipped() const { return note.find(kFreeClickNote) != std::string::npos; }
     int dashPressReleaseTick() const;   // a dash press judged by the dash press rule: the release tick it was judged up to (read from the note); -1 = any other window

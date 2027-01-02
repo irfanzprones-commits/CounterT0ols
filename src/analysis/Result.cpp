@@ -52,6 +52,18 @@ int WindowRecord::desyncTicks() const {
     return n;
 }
 
+int WindowRecord::desyncTicksTotal() const {
+    if (status == Status::Unknown || status == Status::Unstable || status == Status::Dead) return 0;
+    int n = 0;
+    for (const auto& m : samples)
+        if ((m.flags & SampleFlag::Desync) && effective.contains(m.tau)) n++;
+    return n;
+}
+
+bool WindowRecord::hasRouteRejection() const {
+    return std::any_of(samples.begin(), samples.end(), [](const SampleRec& m) { return m.verdict == Verdict::Diverged && m.routeIndex >= 0; });
+}
+
 int WindowRecord::dashPressReleaseTick() const {
     if (edge != Edge::Press) return -1;
     const std::string marker = std::string(kDashPressNote) + " at tick ";

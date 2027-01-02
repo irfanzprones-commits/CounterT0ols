@@ -47,7 +47,7 @@ MUTANTS = [
                     for (const auto& [k, sm] : samples_) if (k != 0 && ((k < 0) == (t < 0)) && std::abs(k) < std::abs(t) && sm.verdict != Verdict::Pass) blocked = true;
                     if (!blocked) { pending_ = screenQuery(t); return pending_; }
                 }""", "analysis"),
-    ("a route difference counts as a pass", "src/analysis/Judge.cpp", "    if (!d.equal) {\n        o.verdict = Verdict::Diverged;", "    if (false && !d.equal) {\n        o.verdict = Verdict::Diverged;", "analysis"),
+    ("a route difference counts as a pass", "src/analysis/Judge.cpp", "        if (!objects.equal) {", "        if (false && !objects.equal) {", "analysis"),
     ("confirmation never demotes a screening pass", S, "            pass_.remove(q.tau);\n            demoted_.insert(q.tau);", "            demoted_.insert(q.tau);", "analysis"),
     ("the baseline compares the first replay with itself (determinism never checked)", "src/analysis/Baseline.cpp", "        if (auto m = firstMismatch(ref_, r))", "        if (auto m = firstMismatch(ref_, ref_))", "analysis"),
     ("raw window = effective window (buffering ignored)", S, "            if (immediate) raw.add(tau - origin);", "            raw.add(tau - origin);", "analysis"),

@@ -342,6 +342,7 @@ void Engine::prepareSearch() {
             if (r.input >= inputs_.size() || !inRange(r.input) || nearPhantom(r.input)) continue;   // a phantom may have clamped the old window
             if (dash.count(r.seq) && resume_->isTap(r.seq)) continue;                    // measured before the dash orb rule: measure again
             if (oldDashPress(r)) continue;                                               // measured before the dash press rule
+            if (r.hasRouteRejection()) continue;                                         // v0.5.15-alpha.1: a survivor may have been rejected on route order
             if (r.status != Status::Exact && r.status != Status::AtLeast) continue;     // Dead is found again by the dead phase; Unknown / Unstable are measured again
             // a skipped free click is measured again when free clicks are now measured in full, or when the limit is now above what was proven
             if (r.freeSkipped() && (opt_.search.freeAbove == 0 || framesClass(resume_->headlineTime(r).frames) <= opt_.search.freeAbove)) continue;
@@ -354,7 +355,7 @@ void Engine::prepareSearch() {
     if (carry_ && carry_->inputs == inputs_ && carry_->header.baselineDigest == baseline_->digest() && store_.header.options.sameMeasurement(carry_->header.options)) {
         int kept = 0;
         for (const auto& r : carry_->records) {
-            if (r.input >= inputs_.size() || inRange(r.input) || nearPhantom(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq)) || oldDashPress(r)) continue;
+            if (r.input >= inputs_.size() || inRange(r.input) || nearPhantom(r.input) || (dash.count(r.seq) && carry_->isTap(r.seq)) || oldDashPress(r) || r.hasRouteRejection()) continue;
             // v0.5.11: a window that was stopped under a lower preset says nothing about this one, and it is outside the measured range: it is left out
             if (r.freeSkipped() && framesClass(carry_->headlineTime(r).frames) <= (opt_.search.freeAbove > 0 ? opt_.search.freeAbove : 24)) continue;
             store_.records.push_back(r);
