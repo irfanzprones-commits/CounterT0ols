@@ -10,6 +10,8 @@
 //   1. Capture   one more run from 0% that makes all the snapshots; it must repeat the baseline tick for tick.
 //   2. Verify    before a snapshot is first used: the unchanged macro from it to the end of the level must equal the baseline tick for tick
 //                (state, route, end, hit box). A snapshot that fails is never used; the next earlier one is taken instead.
+//              0.5.14-alpha.1: the first proof that differs is made once more with a restart from 0% before the load (TrialRequest::restartBeforeRestore), and
+//              every later run from a snapshot is then restored that way. Only a proof that differs both ways fails the snapshot.
 //   3. Spot      some CHANGED runs are run both ways and compared; the run from 0% is the answer that is used. A difference switches all snapshots off.
 // DEAD-CLICK SCREENING is the exception to 2 and 3: it starts from the snapshot right before the removed click without checking it first, so that its cost does
 // not grow with the click's position. A screening only picks candidates: every dead verdict is proven by one run from 0% (Dead.hpp). A snapshot that is
@@ -68,6 +70,7 @@ public:
     int lastStartTick() const { return lastStart_; }              // where the latest accepted run from a snapshot began (-1 = none yet)
     bool everUsed() const { return used_ + screened_ > 0; }
     uint64_t runsFromCheckpoint() const { return used_ + screened_; }
+    bool restartsBeforeRestore() const { return restartFirst_; }   // 0.5.14-alpha.1: a direct restore failed its proof
     bool suspect() const { return suspect_; }                     // a spot check failed AFTER runs from a snapshot had been accepted
     const std::string& whyOff() const { return why_; }           // why ALL snapshots are off (empty while they are not)
     const std::string& firstFailure() const { return failure_; }  // why the first snapshot that failed did
@@ -87,7 +90,7 @@ private:
     std::vector<Snap> snaps_;                                     // ascending
     Phase phase_ = Phase::Capture;
     std::string why_, failure_;
-    bool haveRef_ = false, suspect_ = false;
+    bool haveRef_ = false, suspect_ = false, restartFirst_ = false;
     TrialReport ref_;
     std::vector<InputEvent> refInputs_;
     int hardLimit_ = INT_MAX;

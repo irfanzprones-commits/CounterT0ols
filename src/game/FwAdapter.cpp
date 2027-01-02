@@ -114,7 +114,7 @@ bool RealEngineSimulator::startRun(gdfwr::fw::TrialRequest const& rq) {
         const auto state = m_snapState.find(rq.startTick);
         TickState const* zero = cleanStart() && m_baseState[0].valid ? &m_baseState[0] : nullptr;
         TickState const* there = cleanStart() && state != m_snapState.end() ? &state->second : nullptr;
-        if (!canSnapshot() || it == m_snaps.end() || !loadSnapshotForSim(m_pl, it->second.data(), rq.startTick, zero, there)) { m_a = Active{}; return false; }
+        if (!canSnapshot() || it == m_snaps.end() || !loadSnapshotForSim(m_pl, it->second.data(), rq.startTick, zero, there, m_restartBeforeRestore || rq.restartBeforeRestore)) { m_a = Active{}; return false; }
         m_a.t = rq.startTick;
         while (m_a.next < rq.inputs->size() && (*rq.inputs)[m_a.next].tick < rq.startTick) m_a.next++;   // they are part of the snapshot's state
     } else {
@@ -207,8 +207,9 @@ void RealEngineSimulator::noteRoute(int tick, RouteSnapshot const& cur) {
 int RealEngineSimulator::startCheckUntil(gdfwr::fw::TrialRequest const& rq) const {
     // the baseline is what is checked against (and the gate compares its replays itself). The dead-click proof is also a run from 0% but changes inputs: it is checked.
     if (!rq.inputs || m_refHashes.empty() || (rq.fromLevelStart && gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs) == INT_MAX)) return -1;
-    // the run that proves a checkpoint (from a snapshot, traced to the end) is compared tick for tick by its caller, which needs to see the difference
-    if (rq.startTick > 0 && rq.wantTrace) return -1;
+    // the run that proves a checkpoint (from a snapshot, traced to the end) is compared tick for tick by its caller, which needs to see the difference.
+    // 0.5.14-alpha.1: while it is restored directly its first ticks are checked here as well, so that a bad start is retried with a restart first.
+    if (rq.startTick > 0 && rq.wantTrace && (m_restartBeforeRestore || rq.restartBeforeRestore)) return -1;
     int last = std::min(rq.startTick + kStartCheckTicks - 1, int(m_refHashes.size()) - 1);
     last = std::min(last, gdfwr::fw::firstDifferentTick(m_refInputs, *rq.inputs));   // the state at the START of that tick is still the baseline's
     return last >= rq.startTick ? last : -1;
@@ -350,7 +351,7 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
     gdfwr::fw::TrialReport& rep = A.rep;
     auto const& in = *rq.inputs;
     int sinceCheck = 0;
-    const int checkUntil = startCheckUntil(rq);
+    int checkUntil = startCheckUntil(rq);
     int restarts = 0;
     A.start = rq.startTick;
     A.last = !rq.toCompletion && rq.horizonTick != INT_MAX ? rq.horizonTick : m_refHashes.empty() ? -1 : int(m_refHashes.size()) - 1;
@@ -413,6 +414,10 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
             const int at = t;
             const float x = playerX(m_pl);
             if (restarts == 0) m_dirtyStarts++;
+            if (!m_restartBeforeRestore) {   // whatever caused it: from now on every checkpoint is restored the careful way
+                m_restartBeforeRestore = true;
+                log::warn("GDFWR: a run did not start like the baseline; checkpoints are now restored with a restart from 0% first");
+            }
             if (restarts++ < kStartRetries) {
                 log::warn("GDFWR: the run did not start like the baseline (tick {}, x {:.4f}); restarting it, try {} of {}", at, x, restarts, kStartRetries);
                 const bool wasFast = rq.fast;
@@ -424,6 +429,7 @@ gdfwr::fw::TrialReport RealEngineSimulator::runTrial(gdfwr::fw::TrialRequest con
                     A.start = rq.startTick;
                     A.last = last;
                     if (rq.startTick == 0 && rq.prefixRoute && rq.prefixSafeUntilTick > 0) A.prefix = rq.prefixSafeUntilTick;
+                    checkUntil = startCheckUntil(rq);
                     A.t--;          // the loop counts it up again
                     sinceCheck = 0;
                     continue;

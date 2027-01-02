@@ -307,7 +307,7 @@ TEST(the_exports_say_which_model_was_used_and_how_each_window_ended) {
         for (size_t a = 0; a < csv.size();) { size_t b = csv.find('\n', a); if (b == std::string::npos) b = csv.size(); lines.push_back(csv.substr(a, b - a)); a = b + 1; }
         CHECK_EQ(lines.size(), r.records.size() + 1);
         const auto head = csvRow(lines[0]);
-        CHECK_EQ(head.size(), size_t(35));
+        CHECK_EQ(head.size(), size_t(37));
         auto col = [&](const char* n) { for (size_t k = 0; k < head.size(); k++) if (head[k] == n) return int(k); return -1; };
         const int cLinked = col("linked"), cPartner = col("partner_tick"), cEarly = col("early_end"), cLate = col("late_end"), cLater = col("later_limit"), cTap = col("tap"), cNote = col("note");
         CHECK(cLinked == 17 && cPartner == 18 && cEarly == 19 && cLate == 22 && cLater == 25 && cTap == 26 && cNote == 27);
@@ -361,9 +361,9 @@ TEST(the_exports_flag_an_end_that_is_a_death_far_after_the_click) {
     CHECK_EQ(lines.size(), size_t(3));
     if (lines.size() == 3) {
         const auto ra = csvRow(lines[1]), rb = csvRow(lines[2]);
-        CHECK_EQ(ra.size(), size_t(35));
-        CHECK_EQ(rb.size(), size_t(35));
-        if (ra.size() == 35 && rb.size() == 35) {
+        CHECK_EQ(ra.size(), size_t(37));
+        CHECK_EQ(rb.size(), size_t(37));
+        if (ra.size() == 37 && rb.size() == 37) {
             // columns 19..25: early_end, early_death_tick, early_ticks_after, late_end, late_death_tick, late_ticks_after, later_limit
             const std::vector<std::string> wantA = {"death", "131", "4", "death", "600", "466", "1"};
             const std::vector<std::string> wantB = {"death", "203", "4", "death", "210", "8", "0"};
@@ -408,7 +408,7 @@ TEST(a_result_with_the_tap_rule_round_trips_and_is_canonical) {
     const auto r = tapResult();
     const auto bytes = serializeResult(r);
     CHECK_EQ(int(bytes[0]), int(kResultFormat));                         // the current format
-    CHECK_EQ(int(kResultFormat), 13);                                     // v0.4.15: every run, the grid test, the wave size; v0.4.8: the local half tick of the wave rule (v0.4.6: the wave rule and the partner offset of a sample)
+    CHECK_EQ(int(kResultFormat), 14);                                     // v0.4.15: every run, the grid test, the wave size; v0.4.8: the local half tick of the wave rule (v0.4.6: the wave rule and the partner offset of a sample)
     ResultStore back; std::string err;
     CHECK_MSG(parseResult(bytes.data(), bytes.size(), back, err), err);
     CHECK(sameStore(r, back) && newFieldsEqual(r, back));
@@ -444,7 +444,7 @@ TEST(a_file_of_format_2_has_no_tap_rule_and_is_read_unchanged) {
     CHECK_EQ(back.header.options.windowModel, int(WindowModel::Linked));   // the window model is in format 2
     CHECK(serializeResult(back) == serializeResult(beforeFormat6(r)));    // written again: the current format
     for (size_t n = 0; n < old.size(); n += (n < 300 ? 1 : 11)) CHECK_MSG(!parseResult(old.data(), n, back, err), "length " + std::to_string(n));
-    CHECK(serializeResult(r, 99) == cur && serializeResult(r, 0) == cur && serializeResult(r, 13) == cur);   // only 1 to 11 are older layouts
+    CHECK(serializeResult(r, 99) == cur && serializeResult(r, 0) == cur && serializeResult(r, 14) == cur);   // only 1 to 11 are older layouts
     CHECK(serializeResult(r, 5)[0] == 5 && serializeResult(r, 5).size() < cur.size());                       // format 5 is an older layout now
     CHECK(serializeResult(r, 3)[0] == 3 && serializeResult(r, 3).size() < cur.size());                       // format 3 is an older layout now
     CHECK(serializeResult(r, 4)[0] == 4 && serializeResult(r, 4).size() < cur.size());                       // so is format 4 (no local half tick)
@@ -498,15 +498,15 @@ TEST(the_csv_export_has_a_row_for_every_input_and_marks_the_releases_that_were_n
     CHECK_EQ(lines.size(), r.inputs.size() + 1);                         // the header, and one row for every input: the unmeasured releases have one too
     if (lines.size() != r.inputs.size() + 1) return;
     const auto head = csvRow(lines[0]);
-    CHECK_EQ(head.size(), size_t(35));
+    CHECK_EQ(head.size(), size_t(37));
     auto col = [&](const char* n) { for (size_t k = 0; k < head.size(); k++) if (head[k] == n) return int(k); return -1; };
     const int cInput = col("input"), cTick = col("tick"), cEdge = col("edge"), cStatus = col("status"), cTap = col("tap"), cNote = col("note"), cHead = col("headline_ticks");
     CHECK(cInput == 0 && cTick == 1 && cEdge == 3 && cStatus == 4 && cHead == 5 && cTap == 26 && cNote == 27);
     for (size_t i = 0; i < r.inputs.size(); i++) {
         const auto f = csvRow(lines[i + 1]);
         const std::string what = "row of input " + std::to_string(i);
-        CHECK_MSG(f.size() == size_t(35), what + " has " + std::to_string(f.size()) + " fields");
-        if (f.size() != size_t(35)) continue;
+        CHECK_MSG(f.size() == size_t(37), what + " has " + std::to_string(f.size()) + " fields");
+        if (f.size() != size_t(37)) continue;
         CHECK_MSG(f[size_t(cInput)] == std::to_string(i) && f[size_t(cTick)] == std::to_string(r.inputs[i].tick), what + " input / tick");
         CHECK_MSG(f[size_t(cEdge)] == (r.inputs[i].edge == Edge::Press ? "press" : "release"), what + " edge");
         CHECK_MSG(f[size_t(cTap)] == (r.isTap(r.inputs[i].seq) ? "1" : "0"), what + " tap column");

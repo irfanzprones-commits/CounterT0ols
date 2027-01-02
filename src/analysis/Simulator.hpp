@@ -91,6 +91,8 @@ struct TrialRequest {
     int physFrom = -1, physTo = -1;
     bool wantTrace = false;                            // report the hash and the sample of every tick (and the physics hash of every tick)
     std::string tag;                                   // for logs only
+    // 0.5.14-alpha.1: a run from a snapshot restarts the level from 0% before it loads the snapshot (false = the snapshot is restored directly)
+    bool restartBeforeRestore = false;
     // v0.5.13: leave out work of the game that only draws or plays, in the restart and in the steps (FastPath.hpp, which checks that it changes nothing)
     bool fast = false;
 };

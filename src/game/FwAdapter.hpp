@@ -76,6 +76,8 @@ public:
     std::string snapshotBlocker() const override;
     // v0.5.9-alpha.3: how often a run did not start like the baseline and was restarted
     int dirtyStarts() const { return m_dirtyStarts; }
+    // 0.5.14-alpha.1: a run did not start like the baseline, so checkpoints are restored with a restart from 0% first for the rest of this analysis
+    bool directRestoreOff() const { return m_restartBeforeRestore; }
     // v0.5.12: of the runs that may stop early: stopped back on the verified path / followed to their horizon / of those, held back by rotation or hit box alone
     int earlyStops() const { return m_earlyStops; }
     int cappedRuns() const { return m_cappedRuns; }
@@ -95,6 +97,7 @@ private:
     std::vector<uint64_t> m_refHashes;
     std::vector<gdfwr::fw::InputEvent> m_refInputs;
     int m_dirtyStarts = 0;
+    bool m_restartBeforeRestore = false;
     int m_earlyStops = 0, m_cappedRuns = 0, m_poseBlockedRuns = 0;
     StepProbe m_probe;
     bool m_envReady = false;

@@ -128,12 +128,12 @@ TEST(time_warp_is_stored_with_the_result_and_old_files_say_unknown) {
 }
 
 TEST(time_warp_in_the_exports) {
-    auto row = [](const std::string& csv, int n) {             // no quoted commas in the columns that are looked at: they are the last six
+    auto row = [](const std::string& csv, int n) {             // no quoted commas in the columns that are looked at: six, then raw_ticks and headline_basis at the end
         size_t a = 0;
         for (int i = 0; i < n; i++) a = csv.find('\n', a) + 1;
         std::string line = csv.substr(a, csv.find('\n', a) - a);
-        std::vector<std::string> last(6);
-        for (int i = 5; i >= 0; i--) { const size_t c = line.rfind(','); last[size_t(i)] = line.substr(c + 1); line.resize(c); }
+        std::vector<std::string> last(8);
+        for (int i = 7; i >= 0; i--) { const size_t c = line.rfind(','); last[size_t(i)] = line.substr(c + 1); line.resize(c); }
         return last;
     };
     const ResultStore plain = analyzeWarped({});
@@ -149,6 +149,7 @@ TEST(time_warp_in_the_exports) {
     // a result of an earlier version: the warp is unknown, the new columns stay empty
     ResultStore old = plain;
     old.warpRecorded = false;
-    for (const auto& c : row(toCsv(old), 1)) CHECK(c.empty());
+    const auto o = row(toCsv(old), 1);
+    for (int i = 0; i < 6; i++) CHECK(o[size_t(i)].empty());
     CHECK(toJson(old).find("rtFrames") == std::string::npos && toJson(old).find("\"timeWarp\"") == std::string::npos);
 }

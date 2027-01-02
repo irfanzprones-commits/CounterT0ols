@@ -1,6 +1,6 @@
 // FAST SILENT SIMULATION (v0.5.13): the adapter may leave out work of the game that only draws or plays (TrialRequest::fast). Whether that work really has no part in
 // the physics is not known from the game's code, so it is not assumed: FastPathSimulator sits between the engine (or CheckpointSimulator) and the adapter and checks it
-// against runs with a FULL restart and FULL updates.
+// against runs with FULL updates.
 //
 //   full always   the baseline replays, the dead-click proof (TrialRequest::fromLevelStart) and the run that makes checkpoints.
 //   proof         before the first fast result is used, the unchanged macro is run fast and must equal the full baseline tick for tick.

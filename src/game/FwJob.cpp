@@ -478,6 +478,8 @@ std::vector<std::string> FwAnalysisJob::practiceLines(int endTick) const {
         out.push_back("Use Practice Mode: every trial still started at 0% (" + (why.empty() ? std::string("no click is late enough to start from a checkpoint") : why) + ").");
     else if (!m_tier->whyOff().empty())
         out.push_back("Trials went back to starting at 0% partway: " + why + ".");
+    if (m_tier->restartsBeforeRestore() || m_sim->directRestoreOff())
+        out.push_back("Checkpoint restores: a run did not match the baseline, so the level was then restarted from 0% before each later checkpoint load (slower).");
     if (m_tier->suspect())
         out.push_back("WARNING: runs from a checkpoint had already been used when that difference was found. Analyze again with Use Practice Mode off to confirm the windows.");
     return out;

@@ -104,12 +104,12 @@ StepProbe calibrateStepper(PlayLayer* pl);
 // v0.4.6: it does NOT count as an attempt (see resetLevelNoAttempt).
 void restartForSim(PlayLayer* pl, bool fullReset = false);
 
-// v0.4.17 (Use Practice Mode): restart for a simulation run from a snapshot (a CheckpointObject made in an earlier silent run at the start of `tick`): a full
-// restart as in restartForSim, then the game's own Practice Mode reset loads the snapshot. The level must be in Practice Mode. m_checkpointArray must be the
+// v0.4.17 (Use Practice Mode): restart for a simulation run from a snapshot (a CheckpointObject made in an earlier silent run at the start of `tick`): the game's own
+// Practice Mode reset loads the snapshot (restartFirst: after a full restart as in restartForSim, see Bridge.cpp). The level must be in Practice Mode. m_checkpointArray must be the
 // analysis's own empty one (the person's is set aside, see FwJob.hpp CheckpointShelf); it is empty again afterwards. false = the game is not at `tick` now.
-// 0.5.10-alpha.3: `zero` (may be null) is written after the restart, so that whatever the checkpoint does not restore is the same at every load; `there` (may be
+// 0.5.10-alpha.3: `zero` (may be null) is written before the load, so that whatever the checkpoint does not restore is the same at every load; `there` (may be
 // null) is the state the players had when the checkpoint was made, written after it is loaded.
-bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero = nullptr, TickState const* there = nullptr);
+bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero = nullptr, TickState const* there = nullptr, bool restartFirst = false);
 
 // v0.4.6: THE ATTEMPT COUNTERS. The game counts an attempt for every restart of the level. The silent replay restarts the level once per trial (restartForSim) and an
 // analysis ends with one more restart (GameLock::release), so an Analyze of 300 trials added 300 attempts: the "Attempt N" of the level and the total that is saved.

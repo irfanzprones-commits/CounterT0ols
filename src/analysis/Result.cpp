@@ -15,6 +15,12 @@ const char* rawBasisName(RawBasis b) {
 
 int WindowRecord::headlineTicks() const {
     if (status == Status::Unknown || status == Status::Unstable || status == Status::Dead) return 0;
+    if (!headlineResolved()) return 0;
+    auto p = headlinePiece();
+    return p ? p->ticks() : 0;
+}
+int WindowRecord::rawTicks() const {
+    if (status == Status::Unknown || status == Status::Unstable || status == Status::Dead) return 0;
     if (!rawResolved()) return 0;
     auto p = primaryRaw();
     return p ? p->ticks() : 0;
@@ -27,8 +33,8 @@ int WindowRecord::effectiveTicks() const {
 
 WindowTime ResultStore::headlineTime(const WindowRecord& w) const {
     if (w.headlineTicks() == 0) return {};
-    const Interval p = *w.primaryRaw();
-    const int action = w.tick + w.rawOrigin;                 // raw offsets count from the tick at which the recorded press acts
+    const Interval p = *w.headlinePiece();
+    const int action = w.tick + w.headlineOrigin();          // raw offsets count from the tick at which the recorded press acts
     return windowTime(warp, action + p.lo, action + p.hi);
 }
 WindowTime ResultStore::effectiveTime(const WindowRecord& w) const {
@@ -39,10 +45,10 @@ WindowTime ResultStore::effectiveTime(const WindowRecord& w) const {
 
 int WindowRecord::desyncTicks() const {
     if (headlineTicks() == 0) return 0;
-    const Interval p = *primaryRaw();
+    const Interval p = *headlinePiece();
     int n = 0;
     for (const auto& m : samples)
-        if ((m.flags & SampleFlag::Desync) && p.contains(int(m.tau) - rawOrigin)) n++;
+        if ((m.flags & SampleFlag::Desync) && p.contains(int(m.tau) - headlineOrigin())) n++;
     return n;
 }
 
@@ -80,16 +86,16 @@ EdgeBlocker WindowRecord::blockerAt(int tau, int laterLimit) const {
     return b;
 }
 EdgeBlocker WindowRecord::headlineBlockerEarly(int laterLimit) const {
-    const bool useRaw = rawResolved() && primaryRaw().has_value();
-    const auto p = useRaw ? primaryRaw() : primaryEffective();
+    const bool useHead = headlineResolved() && headlinePiece().has_value();
+    const auto p = useHead ? headlinePiece() : primaryEffective();
     if (!p) return EdgeBlocker{};
-    return blockerAt(p->lo - 1 + (useRaw ? rawOrigin : 0), laterLimit);
+    return blockerAt(p->lo - 1 + (useHead ? headlineOrigin() : 0), laterLimit);
 }
 EdgeBlocker WindowRecord::headlineBlockerLate(int laterLimit) const {
-    const bool useRaw = rawResolved() && primaryRaw().has_value();
-    const auto p = useRaw ? primaryRaw() : primaryEffective();
+    const bool useHead = headlineResolved() && headlinePiece().has_value();
+    const auto p = useHead ? headlinePiece() : primaryEffective();
     if (!p) return EdgeBlocker{};
-    return blockerAt(p->hi + 1 + (useRaw ? rawOrigin : 0), laterLimit);
+    return blockerAt(p->hi + 1 + (useHead ? headlineOrigin() : 0), laterLimit);
 }
 
 const WindowRecord* ResultStore::find(uint32_t input) const {

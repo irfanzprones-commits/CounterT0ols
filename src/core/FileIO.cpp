@@ -381,6 +381,7 @@ LoadResult parse(const uint8_t* data, size_t n) {
         res.loadWarnings.push_back({std::string(code::FwViewRebuilt), "the per-click view was rebuilt from the stored measurement"});
     }
     if (f.fw && f.analysis) annotateTimeWarp(*f.analysis, *f.fw);   // v0.5.2: the real-time widths are not in the view section
+    if (f.fw && f.analysis) annotateHeadlineBasis(*f.analysis, *f.fw);   // 0.5.14-alpha.1: nor is the raw width of a tap press
     res.file = std::move(f);
     res.ok = true;
     return res;

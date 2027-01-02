@@ -850,20 +850,27 @@ void restartForSim(PlayLayer* pl, bool fullReset) {
 }
 
 // v0.4.17. [BINDING] PlayLayer::m_checkpointArray, PlayLayer::resetLevel (in Practice Mode it loads the last checkpoint of that array).
-bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero, TickState const* there) {
+// 0.5.14-alpha.1, DIRECT restore (restartFirst = false, the default): that one Practice Mode reset, which is what the game does on a death there, is the whole
+// restore. No restart from 0% goes before it. PlayLayer::loadFromCheckpoint is NOT called on its own: it would leave the level's objects and triggers as the last
+// run left them. restartFirst = true is the restore of earlier versions (restart from 0%, then load), which the adapter falls back to when a direct one does not
+// give the level back as the baseline has it.
+bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState const* zero, TickState const* there, bool restartFirst) {
     if (!pl || !cp || !pl->m_isPracticeMode || !pl->m_checkpointArray) return false;
     auto& S = State::get();
-    // Full mode: whatever the last trial left behind goes first, exactly as before any other run.
-    // v0.5.13, fast mode: the reset below IS a full reset (what the game does on a death in Practice Mode), so it is the only one; only the mod's own per-run
-    // values are cleared here. The adapter's start check and FastPathSimulator compare such runs with runs after the double reset.
-    if (S.fastSim) {
+    if (restartFirst) restartForSim(pl);
+    else {
+        // What restartForSim clears that the game's reset does not know about. The held flag and the queued buttons go BEFORE the reset: a button left down by
+        // the run before must not be seen while the checkpoint is restored.
         pl->m_gameState.m_timeWarp = 1.f;
         S.stepClock.clear();
         S.actionTime = 0;
         S.framePos = 0;
         S.frameGroupIdx = 0;
         s_portalScanned = false;
-    } else restartForSim(pl);
+        S.sim.clear();
+        clearQueuedButtons(pl);
+        syncHold(pl, Hold{0, 0});
+    }
     if (zero) writeTickState(pl, *zero);
     gdfwr::prof::Scope timed(gdfwr::prof::Slot::CheckpointLoad);   // after restartForSim, which is counted as a restart
     const AttemptCounters before = readAttempts(pl);
@@ -876,6 +883,7 @@ bool loadSnapshotForSim(PlayLayer* pl, CheckpointObject* cp, int tick, TickState
     S.sim.clear();
     if (S.stepKick) kickStart(pl);
     syncHold(pl, Hold{0, 0});   // the snapshot ticks are chosen where nothing is held (analysis/PracticeStart.hpp)
+    normaliseUpdateState(pl);   // m_extraDelta / m_resumeTimer: no left-over time of the run before reaches the first step
     if (S.cfg.verifyAnticheat) markDamageVerified(pl);   // a run from 0% has passed this check long before this tick
     // v0.5.1: the snapshot's tick is known (it was taken at the start of that step): check that the game loaded its level time, then count on from it
     const double want = cp->m_gameState.m_levelTime;

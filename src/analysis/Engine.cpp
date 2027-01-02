@@ -38,6 +38,7 @@ OptionsSnapshot snapshotOf(const EngineOptions& o) {
     s.desyncRange = o.desyncRule ? std::clamp(o.desyncRange, 1, 12) : 0;
     s.waveSize = s.waveRule;
     s.waveRetime = s.waveRule && o.waveRetime;
+    s.tapEffective = s.tapRule;
     s.shipRule = o.shipRule && o.search.model == WindowModel::Linked;
     s.shipHorizon = s.shipRule ? std::clamp(o.shipHorizon, 12, 480) : 0;
     s.shipRange = s.shipRule ? std::clamp(o.shipRange, 1, 12) : 0;

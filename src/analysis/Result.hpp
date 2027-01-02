@@ -115,6 +115,9 @@ struct WindowRecord {
     bool totalExact = true;       // no piece of the window touches a limit (the total passing time is exact)
     IntervalSet effective;        // all passing offsets from the recorded tick, including early presses that wait in the buffer
     IntervalSet raw;              // passing offsets counted from the action time (`rawOrigin`): only presses that act immediately
+    // 0.5.14-alpha.1: this window's headline is the EFFECTIVE window (a press of the tap rule, never a dash press: ResultStore::tapSeqs leaves those out).
+    // Not stored per record: it follows from OptionsSnapshot::tapEffective and tapSeqs.
+    bool headlineFromEff = false;
     RawBasis rawBasis = RawBasis::NotApplicable;
     int rawOrigin = 0;            // the offset at which the recorded press ACTS (0 unless the recorded press is itself buffered)
     int rangeLo = 0, rangeHi = 0; // the offsets that were tested: nothing is claimed outside this range
@@ -132,17 +135,21 @@ struct WindowRecord {
 
     std::optional<Interval> primaryEffective() const { return effective.pieceContaining(0); }
     std::optional<Interval> primaryRaw() const { return raw.pieceContaining(0); }
-    // The headline width: the raw primary window; when the raw window could not be resolved the effective one is NOT substituted silently
-    // (headlineIsRaw() tells which one the number is).
     bool rawResolved() const { return rawBasis == RawBasis::NotApplicable || rawBasis == RawBasis::Counterfactual; }
+    // The HEADLINE window (the number, ring colour and difficulty weight): the effective primary piece when headlineFromEff, else the raw one.
+    // A raw headline that could not be resolved is NOT replaced by the effective window. Offsets of the piece count from tick + headlineOrigin().
+    bool headlineResolved() const { return headlineFromEff || rawResolved(); }
+    std::optional<Interval> headlinePiece() const { return headlineFromEff ? primaryEffective() : primaryRaw(); }
+    int headlineOrigin() const { return headlineFromEff ? 0 : rawOrigin; }
+    int rawTicks() const;         // the raw primary width, 0 when there is none to claim
     int headlineTicks() const;    // 0 when nothing can be claimed (Unknown / Unstable / Dead / raw unresolved)
     int effectiveTicks() const;
     int desyncTicks() const;      // how many of the headlineTicks() are desync ticks
     bool headlineAtLeast() const { return status == Status::AtLeast; }
     bool freeSkipped() const { return note.find(kFreeClickNote) != std::string::npos; }
     int dashPressReleaseTick() const;   // a dash press judged by the dash press rule: the release tick it was judged up to (read from the note); -1 = any other window
-    // What ended the window on each side. blockerAt(): the sample at one offset. headlineBlockers(): the first offsets outside the HEADLINE window (the raw primary
-    // piece, or the effective one when the raw window could not be resolved); nothing tested = `tested` false.
+    // What ended the window on each side. blockerAt(): the sample at one offset. headlineBlockers(): the first offsets outside the HEADLINE window (headlinePiece(),
+    // or the effective one when a raw headline could not be resolved); nothing tested = `tested` false.
     EdgeBlocker blockerAt(int tau, int laterLimit = kLaterLimitTicks) const;            // laterLimit: ResultStore::laterLimit(record)
     EdgeBlocker headlineBlockerEarly(int laterLimit = kLaterLimitTicks) const;
     EdgeBlocker headlineBlockerLate(int laterLimit = kLaterLimitTicks) const;
@@ -169,6 +176,7 @@ struct OptionsSnapshot {          // every setting that can change a result
     bool pruneDead = true, requireRealPlayback = false;
     uint64_t maxTrials = 0;
     bool operator==(const OptionsSnapshot&) const = default;
+    bool tapEffective = false;    // 0.5.14-alpha.1: the headline of a tap press is its effective window. Files of format 1 to 13 were made without it.
     // v0.5.11: may windows of a run made with `o` be continued with these options? The preset only says where a wide search stops (a window stopped under a lower
     // one is measured again, Engine.cpp), so it does not have to be the same.
     bool sameMeasurement(const OptionsSnapshot& o) const { OptionsSnapshot a = *this; a.maxWindow = o.maxWindow; return a == o; }

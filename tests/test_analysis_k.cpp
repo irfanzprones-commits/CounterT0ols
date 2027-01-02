@@ -190,6 +190,27 @@ TEST(practice_a_bad_checkpoint_is_skipped_and_the_others_are_used) {
     sameWindows(full.store, fast.store);
 }
 
+// 0.5.14-alpha.1: a checkpoint is restored directly until a run shows that it must not be
+TEST(practice_a_direct_restore_that_differs_is_proven_again_with_a_restart) {
+    const auto in = fourJumps();
+    toy::Game g = game();
+    auto proofs = std::make_shared<int>(0), directAfter = std::make_shared<int>(0), careful = std::make_shared<int>(0);
+    g.tamper = [proofs, directAfter, careful](TrialReport& r, const TrialRequest& rq, long long) {
+        if (rq.startTick == 0) return;
+        if (rq.restartBeforeRestore) { ++*careful; return; }
+        if (*proofs) ++*directAfter;
+        if (rq.wantTrace && !r.hashes.empty()) { ++*proofs; r.hashes.back() ^= 1; }   // something the direct restore leaves behind
+    };
+    const Out full = analyze(game(), in, kCheckpoint, false);
+    const Out fast = analyze(g, in, kCheckpoint, true);
+    CHECK_MSG(fast.active, fast.why);
+    CHECK_EQ(fast.passed, 2);                 // neither checkpoint is blamed for it
+    CHECK_EQ(*proofs, 1);                     // one proof found it ...
+    CHECK_EQ(*directAfter, 0);                // ... and every later run from a snapshot restarts first
+    CHECK(*careful > 2);
+    sameWindows(full.store, fast.store);
+}
+
 TEST(practice_start_falls_back_when_the_restore_is_not_exact) {
     const auto in = fourJumps();
     toy::Game g = game();

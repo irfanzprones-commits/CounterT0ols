@@ -46,6 +46,7 @@ void putOptions(gdfwr::ByteWriter& w, const OptionsSnapshot& o, uint16_t format)
     if (format >= 11) w.i32(o.maxWindow);
     if (format >= 12) w.u8(o.waveRetime);
     if (format >= 13) { w.u8(o.earlyOut); w.i32(o.lookaheadTicks); }
+    if (format >= 14) w.u8(o.tapEffective);
 }
 void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     for (int* v : {&o.scanRange, &o.extendMax, &o.screenHorizon, &o.rejoinTicks, &o.confirmSmall, &o.repeats, &o.horizonPolicy, &o.baselineReplays, &o.canaryEvery}) *v = r.i32();
@@ -61,6 +62,7 @@ void getOptions(gdfwr::ByteReader& r, OptionsSnapshot& o, uint16_t format) {
     o.maxWindow = format >= 11 ? r.i32() : 24;
     o.waveRetime = format >= 12 && r.u8() != 0;
     if (format >= 13) { o.earlyOut = r.u8() != 0; o.lookaheadTicks = r.i32(); }
+    o.tapEffective = format >= 14 && r.u8() != 0;
 }
 
 }  // namespace
@@ -178,6 +180,7 @@ bool parseResult(const uint8_t* data, size_t size, ResultStore& out, std::string
         w.totalExact = r.u8() != 0;
         if (st > uint8_t(Status::Dead) || le > uint8_t(Limit::LevelEnd) || ll > uint8_t(Limit::LevelEnd)) return bad("a window has an impossible status");
         w.status = Status(st); w.limitEarly = Limit(le); w.limitLate = Limit(ll);
+        w.headlineFromEff = h.options.tapEffective && w.edge == Edge::Press && s.isTap(w.seq);
         if (!getSet(r, w.effective) || !getSet(r, w.raw)) return bad("a window is not a valid set of intervals");
         const uint8_t rb = r.u8();
         if (rb > uint8_t(RawBasis::Unresolved)) return bad("a window has an impossible raw basis");
@@ -409,6 +412,7 @@ std::string toJson(const ResultStore& s, const ExportDifficulty* difficulty) {
             const WindowTime t = s.headlineTime(w);
             o += "     \"headlineRtFrames\": " + num(t.frames) + ", \"headlineRtMs\": " + num(t.ms()) + ",\n";
         }
+        o += std::string("     \"headlineBasis\": ") + (w.headlineFromEff ? "\"effective\"" : "\"raw\"") + ",\n";
         o += "     \"headlineTicks\": " + std::to_string(w.headlineTicks()) + ", \"desyncTicks\": " + std::to_string(w.desyncTicks()) + ", \"desyncNextTick\": " + std::to_string(w.desyncNextTick) + ", \"range\": [" + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "], \"resolution\": " + std::to_string(w.resolution) +
              ", \"horizon\": " + esc(w.toCompletion ? "completion" : "screen:" + std::to_string(w.screenHorizon)) + ", \"trials\": " + std::to_string(w.trials) +
              ", \"screenFalsePasses\": " + std::to_string(w.screenFalsePasses) + ", \"note\": " + esc(w.note) + ",\n     \"samples\": [";
@@ -494,7 +498,7 @@ static std::string csvField(const std::string& s) {
 
 std::string toCsv(const ResultStore& s, const ExportDifficulty* difficulty) {
     std::string o = "input,tick,player,edge,status,headline_ticks,raw_basis,raw_origin,effective_ticks,pieces,limit_early,limit_late,range_lo,range_hi,horizon,trials,screen_false_passes,"
-                    "linked,partner_tick,early_end,early_death_tick,early_ticks_after,late_end,late_death_tick,late_ticks_after,later_limit,tap,note,desync_ticks,headline_rt_frames,headline_rt_ms,effective_rt_frames,effective_rt_ms,timewarp_min,timewarp_max";
+                    "linked,partner_tick,early_end,early_death_tick,early_ticks_after,late_end,late_death_tick,late_ticks_after,later_limit,tap,note,desync_ticks,headline_rt_frames,headline_rt_ms,effective_rt_frames,effective_rt_ms,timewarp_min,timewarp_max,raw_ticks,headline_basis";
     o += difficulty ? ",weight,cumulativeDifficultyPct\n" : "\n";
     auto difficultyColumns = [&](size_t i) {
         return difficulty ? "," + num8(weightOf(*difficulty, i)) + "," + num(pctOf(*difficulty, i)) : std::string();
@@ -513,7 +517,7 @@ std::string toCsv(const ResultStore& s, const ExportDifficulty* difficulty) {
             const auto& e = s.inputs[next];
             if (e.edge != Edge::Release || !s.isTap(e.seq)) continue;
             if (std::any_of(s.records.begin(), s.records.end(), [&](const WindowRecord& w) { return w.input == next; })) continue;
-            o += std::to_string(next) + "," + std::to_string(e.tick) + "," + std::to_string(e.player + 1) + ",release,not-measured" + std::string(22, ',') + "1,tap mode: the release does nothing,0,,,,,," + difficultyColumns(next) + "\n";
+            o += std::to_string(next) + "," + std::to_string(e.tick) + "," + std::to_string(e.player + 1) + ",release,not-measured" + std::string(22, ',') + "1,tap mode: the release does nothing,0,,,,,,,," + difficultyColumns(next) + "\n";
         }
     };
     for (const auto& w : s.records) {
@@ -524,7 +528,7 @@ std::string toCsv(const ResultStore& s, const ExportDifficulty* difficulty) {
              std::to_string(w.headlineTicks()) + "," + rawBasisName(w.rawBasis) + "," + std::to_string(w.rawOrigin) + "," + std::to_string(w.effectiveTicks()) + "," +
              std::to_string(w.effective.pieceCount()) + "," + limitName(w.limitEarly) + "," + limitName(w.limitLate) + "," + std::to_string(w.rangeLo) + "," + std::to_string(w.rangeHi) + "," +
              (w.toCompletion ? "completion" : "screen") + "," + std::to_string(w.trials) + "," + std::to_string(w.screenFalsePasses) + "," +
-             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + difficultyColumns(w.input) + "\n";
+             (w.linked ? "1" : "0") + "," + std::to_string(w.partnerTick) + blockerCsv(be) + blockerCsv(bl) + "," + ((be.later || bl.later) ? "1" : "0") + "," + (s.isTap(w.seq) ? "1" : "0") + "," + csvField(w.note) + "," + std::to_string(w.desyncTicks()) + rtColumns(s.headlineTime(w), s.effectiveTime(w)) + "," + std::to_string(w.rawTicks()) + "," + (w.headlineFromEff ? "effective" : "raw") + difficultyColumns(w.input) + "\n";
     }
     notMeasuredRows(s.inputs.size());
     return o;

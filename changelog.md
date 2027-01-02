@@ -1,3 +1,11 @@
+# 0.5.14-alpha.1 - tap headlines are the effective window; checkpoints restored directly
+**Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs). No speed-up was measured.
+- **Tap and orb presses** (cube, ball, UFO, spider, swing; dash orbs excepted) now show the EFFECTIVE window as the headline: number, ring colour and difficulty weight. The raw width is written beside it ("raw 3", CSV `raw_ticks`). Everything else keeps the raw headline.
+- **Analyze again.** Result format 14; stored results keep their raw numbers, and an unfinished older result is not continued. Earlier versions cannot read the analysis of a file saved by this one.
+- **Wider numbers.** A press that can be held long before it acts can now pass the ring limit (24) and weigh nothing in the difficulty.
+- **Use Practice Mode:** a run from a checkpoint no longer restarts the level from 0% first. It is one Practice Mode load, as on a death. Held button, queued inputs, time warp, tick counter and `m_extraDelta` are cleared by the mod.
+- **Fallback.** A run that does not match the baseline (first 8 ticks, or a checkpoint's proof) switches back to restart-then-load for the rest of the analysis; the result says so.
+
 # 0.5.14 - part of a level (A% to B%), no level or stale locks, orb limit 240 ticks
 **Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs).
 - **Partial recordings.** A recording stopped before the level end is replayed and analysed up to where it stopped. Nothing after that point is simulated. Stopped while dead: the recording ends before the death.

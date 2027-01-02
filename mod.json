@@ -6,7 +6,7 @@
 		"android": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "v0.5.14",
+	"version": "v0.5.14-alpha.1",
 	"id": "clirfan.gdfwr",
 	"name": "GDFWR - Frame Window Recorder",
 	"developer": "clirfan",
@@ -379,7 +379,7 @@
 		"fw-fast-sim": {
 			"type": "bool",
 			"name": "Fast mode (experimental)",
-			"description": "OFF (default). ON: the silent runs skip the game's visibility update, the restart of the song and sound, shader, gradient, area-tint and progress-bar work, and a run from a checkpoint restarts the level once instead of twice. The baseline stays a full run, the unchanged macro in fast mode must equal it tick for tick, and runs are then spot-checked against full runs. A difference throws the fast results away and measures again without it. A difference that only shows in unchecked runs is not seen. Untested in the game: if it crashes, turn it off.",
+			"description": "OFF (default). ON: the silent runs skip the game's visibility update, the restart of the song and sound, shader, gradient, area-tint and progress-bar work. The baseline stays a full run, the unchanged macro in fast mode must equal it tick for tick, and runs are then spot-checked against full runs. A difference throws the fast results away and measures again without it. A difference that only shows in unchecked runs is not seen. Untested in the game: if it crashes, turn it off.",
 			"default": false
 		},
 		"fw-fast-audit": {

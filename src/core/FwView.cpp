@@ -26,26 +26,28 @@ StopReason stopOf(fw::Limit l) {
     }
 }
 
-// The headline window (RAW, counted from the action time) of one record.
+// The headline window of one record (fw::WindowRecord::headlinePiece).
 void fillWindow(WindowResult& w, const fw::WindowRecord& rec, bool isRelease, int laterLimit) {
     w = WindowResult{};
     w.fwStatus = uint8_t(rec.status);
     w.pieces = rec.effective.pieceCount();
     w.effTicks = rec.effectiveTicks();
+    w.headlineEff = rec.headlineFromEff;
+    w.rawTicks = rec.rawTicks();
     if (rec.status == fw::Status::Unknown || rec.status == fw::Status::Unstable || rec.status == fw::Status::Dead) return;   // no number: the click carries the flag
-    if (!rec.rawResolved()) return;
-    const auto pr = rec.primaryRaw();
+    if (!rec.headlineResolved()) return;
+    const auto pr = rec.headlinePiece();
     if (!pr) return;
     w.analysed = true;
     w.early = -pr->lo;
     w.late = pr->hi;
     w.edgeEarlyLo = w.early; w.edgeEarlyHi = w.early + 1;
     w.edgeLateLo = w.late; w.edgeLateHi = w.late + 1;
-    // Is the edge of the raw window an edge that was FOUND (a tested offset beyond it fails or acts later), or a limit of the search?
+    // Is the edge of the headline window an edge that was FOUND (a tested offset beyond it fails or acts later), or a limit of the search?
     // A found edge that is a death far later in the level (fw::ResultStore::laterLimit ticks after the last moved click acts) was not caused by this click: the window is
     // then "at least" that wide on that side (Cap, shown as N+), not an edge of the click.
     auto tested = [&](int tau) { return std::any_of(rec.samples.begin(), rec.samples.end(), [&](const fw::SampleRec& s) { return s.tau == tau; }); };
-    const int tauEarly = pr->lo - 1 + rec.rawOrigin, tauLate = pr->hi + 1 + rec.rawOrigin;
+    const int tauEarly = pr->lo - 1 + rec.headlineOrigin(), tauLate = pr->hi + 1 + rec.headlineOrigin();
     const fw::EdgeBlocker blockEarly = rec.blockerAt(tauEarly, laterLimit), blockLate = rec.blockerAt(tauLate, laterLimit);
     w.stopEarly = tested(tauEarly) ? (blockEarly.later ? StopReason::Cap : StopReason::Death)
                                    : stopOf(rec.limitEarly == fw::Limit::None ? fw::Limit::RangeCap : rec.limitEarly);
@@ -84,6 +86,17 @@ void annotateTimeWarp(AnalysisData& d, const fw::ResultStore& r) {
     for (auto& c : d.clicks) {
         put(c.in, c.player, 1, c.press);
         put(c.out, c.player, 0, c.release);
+    }
+}
+
+void annotateHeadlineBasis(AnalysisData& d, const fw::ResultStore& r) {
+    std::map<std::pair<int, int>, const fw::WindowRecord*> at;   // player, tick: only presses have an effective headline
+    for (const auto& rec : r.records)
+        if (rec.edge == fw::Edge::Press && rec.headlineFromEff) at[{rec.player, rec.tick}] = &rec;
+    for (auto& c : d.clicks) {
+        const auto it = at.find({c.player, c.press});
+        c.in.headlineEff = it != at.end();
+        c.in.rawTicks = it != at.end() ? it->second->rawTicks() : 0;
     }
 }
 
@@ -145,7 +158,7 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
             else if (rin->status == fw::Status::Unknown) f |= ClickFlag::NotAnalysed;
             if (rin && rin->status == fw::Status::Dead) f |= ClickFlag::Dead;
             if (status(rin) == int(fw::Status::Unstable) || status(rout) == int(fw::Status::Unstable)) f |= ClickFlag::Unstable;
-            if (rin && (rin->status == fw::Status::Exact || rin->status == fw::Status::AtLeast) && !rin->rawResolved()) f |= ClickFlag::RawUnresolved;
+            if (rin && (rin->status == fw::Status::Exact || rin->status == fw::Status::AtLeast) && !rin->headlineResolved()) f |= ClickFlag::RawUnresolved;
             if (rout && rout->status == fw::Status::Unknown && !(f & ClickFlag::NotAnalysed)) f |= ClickFlag::NotAnalysed;
             if (c.in.clamped() || c.out.clamped()) f |= ClickFlag::Clamp;
             // "frame perfect": a window of one tick whose two ends were both FOUND by a failure (a window that ends at a death far later in the level is not one:
@@ -153,7 +166,7 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
             auto fp = [](const WindowResult& w) { return w.analysed && !w.na && w.early == 0 && w.late == 0 && w.stopEarly == StopReason::Death && w.stopLate == StopReason::Death; };
             if (fp(c.in) || fp(c.out)) f |= ClickFlag::FramePerfect;
             auto laterEnd = [&r](const fw::WindowRecord* x) {
-                if (!x || x->status == fw::Status::Unknown || x->status == fw::Status::Unstable || x->status == fw::Status::Dead || !x->rawResolved()) return false;
+                if (!x || x->status == fw::Status::Unknown || x->status == fw::Status::Unstable || x->status == fw::Status::Dead || !x->headlineResolved()) return false;
                 return x->headlineBlockerEarly(r.laterLimit(*x)).later || x->headlineBlockerLate(r.laterLimit(*x)).later;
             };
             if (laterEnd(rin) || laterEnd(rout)) f |= ClickFlag::LaterLimit;
@@ -175,9 +188,10 @@ AnalysisData makeLegacyView(const fw::ResultStore& r, const std::vector<Action>&
 
 std::vector<std::string> explainLines(const fw::ResultStore* r) {
     std::vector<std::string> out;
-    out.push_back("Every window was measured by running the game itself with the click moved (240 TPS physics, 1 tick = 4.17 ms). The headline number is the RAW window: how many "
-                  "ticks the click can sit at and still pass, counting only presses that act at once. 'eff' is the EFFECTIVE window, which also counts early presses that wait in the "
-                  "input buffer. A '+' means the number is a lower bound: the search ran into a limit (a neighbouring click, the start or end of the level, or the search range), or the "
+    out.push_back("Every window was measured by running the game itself with the click moved (240 TPS physics, 1 tick = 4.17 ms). The RAW window is how many ticks the click can sit at and still pass, "
+                  "counting only presses that act at once. 'eff' is the EFFECTIVE window, which also counts early presses that wait in the input buffer. The headline number "
+                  "(ring, colour, difficulty) is RAW, except for a press of the tap rule (cube, ball, UFO, spider, swing; orb clicks there included, dash orbs not), whose "
+                  "headline is the EFFECTIVE window with 'raw' written beside it. A '+' means the number is a lower bound: the search ran into a limit (a neighbouring click, the start or end of the level, or the search range), or the "
                   "window only ends at a death far later in the level (flag LATER-LIMIT: the click itself did not end it; far = more than 120 ticks after it, 240 for a tap or orb click under the tap rule). 'gaps' means the passing ticks are not one block.");
     if (!r) return out;
     switch (r->header.options.windowModel) {

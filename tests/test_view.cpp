@@ -289,6 +289,49 @@ TEST(view_headline_is_the_raw_window_and_keeps_the_effective_one_beside_it) {
     CHECK(!b.in.lowerBound());                                                      // ... but the RAW window has both edges: an earlier press is buffered, a later one dies
     CHECK(m.file.analysis->counters.b5_6 >= 1);
 }
+// 0.5.14-alpha.1: a press of the tap rule has the EFFECTIVE window as its headline; raw is kept beside it. Same level as above, as a cube that reports its mode.
+TEST(view_headline_of_a_tap_press_is_the_effective_window_and_keeps_raw_beside_it) {
+    toy::Game g; g.lvl.endX = 300; g.lvl.spikes = {{128, 2, 30}}; g.reportsMode = true;
+    auto o = quick(); o.tapRule = true;
+    auto m = measure(g, {th::press(100, 0), th::release(108, 1), th::press(115, 2), th::release(130, 3)}, 300, o);
+    CHECK(m.res.header.options.tapEffective);
+    const auto* rec = m.res.find(2);
+    CHECK(rec && rec->headlineFromEff);
+    if (!rec) return;
+    CHECK_EQ(rec->headlineTicks(), rec->effectiveTicks());
+    CHECK(rec->rawTicks() > 0 && rec->rawTicks() < rec->headlineTicks());
+    const auto& b = m.file.analysis->clicks[1];
+    CHECK(b.in.headlineEff && b.in.window() == rec->effectiveTicks() && b.in.rawTicks == rec->rawTicks());
+    CHECK_EQ(b.in.early, -rec->primaryEffective()->lo);
+    const auto plan = buildReplayPlan(m.file);
+    CHECK(plan.ok && plan.rings.size() == 4 && plan.rings[2].window == rec->effectiveTicks());   // ring and difficulty use it
+    // saved and loaded: the raw width is not in the view section and comes back from the measurement
+    const auto bytes = serialize(m.file);
+    const auto r = parse(bytes.data(), bytes.size());
+    CHECK(r.ok && r.file.fw && r.file.analysis);
+    if (r.ok && r.file.fw && r.file.analysis) {
+        CHECK(r.file.fw->find(2) && r.file.fw->find(2)->headlineFromEff);
+        CHECK(r.file.analysis->clicks[1].in.headlineEff && r.file.analysis->clicks[1].in.rawTicks == rec->rawTicks());
+    }
+    // a result of format 13 keeps the raw numbers it was made with
+    const auto old = fw::serializeResult(m.res, 13);
+    fw::ResultStore back; std::string why;
+    CHECK(fw::parseResult(old.data(), old.size(), back, why));
+    CHECK(back.find(2) && !back.find(2)->headlineFromEff && back.find(2)->headlineTicks() == rec->rawTicks());
+}
+// the shape of the report this came from: raw 3 at (0/2), effective 62; a dash press is not in tapSeqs and so keeps raw
+TEST(a_buffered_press_reads_effective_only_when_it_is_a_tap) {
+    fw::WindowRecord w;
+    w.status = fw::Status::Exact; w.tick = 500; w.rawBasis = fw::RawBasis::Counterfactual;
+    w.effective.add(-59); for (int t = -58; t <= 2; t++) w.effective.add(t);
+    for (int t = 0; t <= 2; t++) w.raw.add(t);
+    CHECK_EQ(w.headlineTicks(), 3);
+    w.headlineFromEff = true;
+    CHECK_EQ(w.headlineTicks(), 62);
+    CHECK_EQ(w.rawTicks(), 3);
+    w.rawBasis = fw::RawBasis::Unresolved;   // the effective window does not depend on the raw one
+    CHECK(w.headlineTicks() == 62 && w.rawTicks() == 0);
+}
 TEST(view_shows_gaps_in_a_window) {
     toy::Game g; g.lvl.endX = 300; g.lvl.jumpV = 5; g.lvl.spikes = {{150, 0, 8}};
     auto m = measure(g, {th::press(146, 0), th::release(175, 1)}, 300);

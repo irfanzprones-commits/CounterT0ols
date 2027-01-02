@@ -1117,8 +1117,9 @@ void InputSearch::feed(const Query& q, const Outcome& o) {
     if (phase_ == Phase::Extend) advanceExtension(q.tau, o);
 }
 
-// Free = the number that would be reported for this click is already past the limit. The raw window decides, not the effective one: a tight press that can also be made
-// early and wait in the buffer has a wide effective window and is not free. Nothing is skipped while the raw window cannot be told.
+// Free = even the RAW window is past the limit. It stays the test for a tap press as well, whose headline is the effective window (never narrower than the raw
+// one): a tight press that can also be made early and wait in the buffer is then measured to the ends of its effective window, so that both numbers are whole in
+// the report, although its ring may read over the limit. Nothing is skipped while the raw window cannot be told.
 bool InputSearch::freeNow() const {
     if (opt_.freeAbove <= 0 || unknown_) return false;
     WindowRecord w;
@@ -1258,6 +1259,7 @@ WindowRecord InputSearch::record(const char* cutOffReason) const {
     w.linked = partner_ != kNoInput && !tapPress_;
     w.partnerTick = w.linked ? inputs_[partner_].tick : -1;
     w.effective = pass_;
+    w.headlineFromEff = tapPress_;   // 0.5.14-alpha.1 (a dash press is never a tap press: Engine.cpp)
     w.trials = trials_;
     w.screenFalsePasses = screenFalsePasses_;
     w.resolution = 1;

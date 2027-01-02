@@ -202,7 +202,11 @@ struct WindowResult {
     // fw-1: what the headline number (early/late, the RAW window) does not say by itself
     uint8_t fwStatus = 255;      // fw::Status of the measurement; 255 = not an fw result
     int pieces = 0;              // passing intervals (more than one = the window has gaps)
-    int effTicks = 0;            // the secondary measurement: ticks of the primary EFFECTIVE window (buffered presses included)
+    int effTicks = 0;            // ticks of the primary EFFECTIVE window (buffered presses included)
+    // 0.5.14-alpha.1: early / late are the EFFECTIVE window (a tap or orb press), and rawTicks is the RAW width kept beside it (0 = could not be told).
+    // Not stored in the view section, like rtFrames: put back from the measurement on load (FwView.hpp annotateHeadlineBasis).
+    bool headlineEff = false;
+    int rawTicks = 0;
     // v0.5.2: real time, in frames of 1/240 s. 0 = no time warp touches the window (it lasts exactly window() / effTicks frames). Not stored in the view section:
     // it is put back from the measurement when a file is loaded (FwView.hpp annotateTimeWarp).
     double rtFrames = 0, rtEff = 0;

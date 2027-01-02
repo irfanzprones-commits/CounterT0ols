@@ -138,6 +138,11 @@ void CheckpointSimulator::verify(size_t k, const TrialReport& report) {
         splice(r, wholeRun(), snaps_[k].tick);
         d = runDifference(ref_, r);
     }
+    if (!d.empty() && !restartFirst_) {   // 0.5.14-alpha.1: before the snapshot is blamed, the direct restore is: prove it once more the careful way
+        restartFirst_ = true;
+        snaps_[k].unusable = 0;
+        return;
+    }
     if (d.empty()) {
         snaps_[k].check = Check::Passed;
         failsInRow_ = 0;
@@ -241,6 +246,7 @@ TrialReport CheckpointSimulator::runTrial(const TrialRequest& rq) {
         TrialRequest own = rq;
         own.id = job_.fastId;
         own.startTick = start;
+        own.restartBeforeRestore = restartFirst_;
         own.prefixSafeUntilTick = 0;
         own.prefixRoute = nullptr;
         TrialReport r = inner_.runTrial(own);
@@ -256,6 +262,7 @@ TrialReport CheckpointSimulator::runTrial(const TrialRequest& rq) {
     if (snaps_[k].check == Check::Untested) {
         TrialRequest own = wholeRun();
         own.startTick = start;
+        own.restartBeforeRestore = restartFirst_;
         if (!prepId_) prepId_ = kOwnId | ++ids_;
         own.id = prepId_;
         TrialReport r = inner_.runTrial(own);
@@ -273,6 +280,7 @@ TrialReport CheckpointSimulator::runTrial(const TrialRequest& rq) {
         TrialRequest own = rq;
         own.id = job_.fastId;
         own.startTick = start;
+        own.restartBeforeRestore = restartFirst_;
         own.prefixSafeUntilTick = 0;
         own.prefixRoute = nullptr;
         own.wantEndState = check;

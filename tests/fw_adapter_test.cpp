@@ -103,6 +103,8 @@ struct FakeGame : PlayLayer {
 #ifndef GDFWR_STUB_NO_ATTEMPT_MEMBERS
         m_attempts++; level.m_attempts = level.m_attempts.value() + 1; labelShows = m_attempts;   // v0.4.6: the game counts an attempt for EVERY restart
 #endif
+        const bool ranSinceRestart = stepsRun != stepsAtRestart;
+        stepsAtRestart = stepsRun; ranBeforeReset = ranSinceRestart;
         if (rectLeakInFirstStep && tick > 0) rectOfLastRun = 30.f + float(resets);
         x = 0; tick = 0; lastPress = -1000; activeX = 0; listRebuilt = false;
         staleX = loadedX; if (!leakForever && !leakUntilStep) loadedX = -1.f;
@@ -122,6 +124,9 @@ struct FakeGame : PlayLayer {
     cocos2d::CCArray checkpoints;
     std::vector<std::unique_ptr<FakeCheckpoint>> made;
     long loads = 0;
+    long stepsAtRestart = 0;             // stepsRun at the latest restart from the start
+    bool ranBeforeReset = false;
+    bool restoreNeedsRestart = false;    // 0.5.14-alpha.1: a checkpoint loaded over the state of a run that stepped is a little off
     float restoreError = 0.f;            // how wrong a loaded checkpoint is about the height of the player
     int dieInPracticeAtTick = -1;        // a level in which the macro only survives outside Practice Mode
     // v0.5.9-alpha.3 (report on "Silent clubstep 2"): after a checkpoint was loaded, the next restart from the start looks clean (x = 0) but its FIRST step puts the player
@@ -152,6 +157,7 @@ struct FakeGame : PlayLayer {
         x = c->x; tick = c->tick; lastPress = c->lastPress; activeX = c->activeX; m_started = c->started;
         m_gameState = c->m_gameState;
         p1.setPositionX(x); p1.setPositionY(c->y + restoreError); p1.m_isShip = c->ship; p1.m_isUpsideDown = c->flip;
+        if (restoreNeedsRestart && ranBeforeReset) p1.setPositionY(p1.getPositionY() + 0.5f);
     }
     int ownSeenMax = 0;                     // v0.4.5: the highest State::ownButtons that handleButton saw (the mod's own feeding raises it)
     void handleButton(bool down, int, bool) override {
@@ -2397,8 +2403,8 @@ static void testPracticeModeStartsFromCheckpointsWhenTheGameKeepsPlayerState() {
     geode::Mod::stubBools()["probe-enabled"] = true;
 }
 
-// v0.5.13: fast mode. A checkpoint load restarts the level once instead of twice and gives the same run.
-static void testAFastRunFromASnapshotRestartsOnceAndIsTheSameRun() {
+// 0.5.14-alpha.1: a checkpoint is restored with the one Practice Mode reset; restartBeforeRestore gives the restore of earlier versions. Both give the same run.
+static void testARunFromASnapshotRestartsOnceAndIsTheSameRun() {
     Rig r;
     r.game.m_isPracticeMode = true;
     r.game.obstacles = {{700, 601, 700}};
@@ -2411,15 +2417,47 @@ static void testAFastRunFromASnapshotRestartsOnceAndIsTheSameRun() {
     auto b = full();
     b.startTick = 500;
     b.wantEndState = true;
+    b.restartBeforeRestore = true;
     long before = r.game.resets;
     const auto slow = run(r.sim, in, b, 2);
     CHECK_EQ(r.game.resets - before, 2L);
+    b.restartBeforeRestore = false;
+    r.game.p1.m_holdingButtons[1] = true;                                         // left down by "the run before"
+    before = r.game.resets;
+    const auto direct = run(r.sim, in, b, 3);
+    CHECK_EQ(r.game.resets - before, 1L);
+    CHECK(direct.hashes == slow.hashes && direct.endState == slow.endState && direct.endTick == slow.endTick);
+    CHECK(!r.sim.directRestoreOff() && r.sim.dirtyStarts() == 0);
     b.fast = true;
     before = r.game.resets;
-    const auto quick = run(r.sim, in, b, 3);
+    const auto quick = run(r.sim, in, b, 4);
     CHECK_EQ(r.game.resets - before, 1L);
-    CHECK(quick.hashes == slow.hashes && quick.endState == slow.endState && quick.endTick == slow.endTick && !quick.fastFallback);
+    CHECK(quick.hashes == slow.hashes && quick.endState == slow.endState && !quick.fastFallback);
     CHECK(!G::State::get().fastSim);                                              // it does not outlive the call
+}
+
+// 0.5.14-alpha.1: a direct restore that does not give the level back is noticed in the first ticks, and from then on the level is restarted first
+static void testADirtyDirectRestoreFallsBackToARestart() {
+    Rig r;
+    r.game.m_isPracticeMode = true;
+    r.game.obstacles = {{700, 601, 700}};
+    r.sim.environment();
+    auto in = macro({{300, 1}, {310, 0}, {650, 1}, {660, 0}});
+    auto a = full();
+    a.captureTicks = {500};
+    a.fromLevelStart = true;                                                      // the baseline the start check compares with
+    const auto base = run(r.sim, in, a, 1);
+    CHECK(base.end == F::Termination::LevelEnd);
+    r.game.restoreNeedsRestart = true;
+    auto b = full();
+    b.startTick = 500;
+    const auto got = run(r.sim, in, b, 2);                                        // a traced run, as a checkpoint's proof is
+    CHECK(got.end == F::Termination::LevelEnd);
+    CHECK(r.sim.directRestoreOff() && r.sim.dirtyStarts() == 1);
+    CHECK(!base.hashes.empty() && got.hashes.size() + 500 == base.hashes.size() && std::equal(got.hashes.begin(), got.hashes.end(), base.hashes.begin() + 500));
+    const long before = r.game.resets;
+    run(r.sim, in, b, 3);
+    CHECK_EQ(r.game.resets - before, 2L);                                         // restart, then load
 }
 
 // v0.5.13: a whole analysis with fast mode on gives the windows of one with it off, with and without checkpoints, and says what it did.
@@ -3019,7 +3057,8 @@ int main() {
     testAnalyzeRefusesAnOldMacroOnlyUnderATimeWarp();
     testAPracticeCheckpointKeepsItsTickUnderATimeWarp();
     testARunFromASnapshotIsTheSameAsTheRunFromTheStart();
-    testAFastRunFromASnapshotRestartsOnceAndIsTheSameRun();
+    testARunFromASnapshotRestartsOnceAndIsTheSameRun();
+    testADirtyDirectRestoreFallsBackToARestart();
     testTheJobInFastModeGivesTheSameWindows();
     testTheJobStartsFromThePersonsCheckpointAndPutsItBack();
     testPracticeModeStartsFromCheckpointsWhenTheGameKeepsPlayerState();

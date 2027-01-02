@@ -671,8 +671,11 @@ std::string windowText(gdfwr::WindowResult const& w) {
         std::snprintf(b, sizeof b, " = %.1f ms [%d t ", w.rtFrames * 1000.0 / 240.0, w.window());
         t = gdfwr::fw::framesText(w.rtFrames) + plus + b + sides + "]";
     } else t = std::to_string(w.window()) + plus + " " + sides;
-    // the secondary measurement: the effective window (early presses that wait in the buffer included), only where it differs from the headline
-    if (w.effTicks > 0 && w.effTicks != w.window()) t += " eff " + eff();
+    // the secondary measurement, only where it differs from the headline: the raw window beside an effective headline (a tap press; in ticks), else the
+    // effective window (early presses that wait in the buffer included)
+    if (w.headlineEff) {
+        if (w.rawTicks != w.window()) t += " raw " + (w.rawTicks > 0 ? std::to_string(w.rawTicks) + (w.warped() ? " t" : "") : std::string("?"));
+    } else if (w.effTicks > 0 && w.effTicks != w.window()) t += " eff " + eff();
     if (w.pieces > 1) t += " gaps";
     if (w.extended) t += " long";
     return t;
