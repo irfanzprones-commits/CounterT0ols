@@ -1,8 +1,10 @@
 #include "RingSound.hpp"
 
 #include <Geode/Geode.hpp>
+#include <fmod.hpp>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <system_error>
 
@@ -11,6 +13,61 @@
 using namespace geode::prelude;
 
 namespace gdfwr::game {
+
+namespace {
+int s_soundRevision = 0;   // goes up whenever ringSoundPath() finds another file, date or size
+
+// v0.5.15: the ring sound has its OWN FMOD sound and channels, and no longer goes through FMODAudioEngine::playEffect, where rings in quick succession were
+// lost. Each ring starts a new voice; only when all are in use is the oldest one cut.
+constexpr size_t kRingVoices = 16;
+struct RingVoices {
+    FMOD::System* system = nullptr;
+    FMOD::Sound* sound = nullptr;
+    std::string path;
+    int revision = -1;
+    std::array<FMOD::Channel*, kRingVoices> channels{};
+    size_t next = 0;
+};
+
+// false: the sound could not be played this way
+bool playOwnVoice(FMODAudioEngine* engine, std::string const& path, float speed, float volume) {
+    static RingVoices v;
+    auto* system = engine->m_system;
+    if (!system) return false;
+    if (v.system != system) {   // the game made a new audio system: the old handles went with the old one
+        v = RingVoices{};
+        v.system = system;
+    }
+    if (v.path != path || v.revision != s_soundRevision) {
+        for (auto& c : v.channels) {
+            if (c) c->stop();   // an expired handle only returns an error
+            c = nullptr;
+        }
+        if (v.sound) v.sound->release();
+        v.sound = nullptr;
+        v.path = path;
+        v.revision = s_soundRevision;
+        // FMOD needs the real place of the file; the whole sound is read into memory once
+        const std::string full = std::string(CCFileUtils::sharedFileUtils()->fullPathForFilename(path.c_str(), false));
+        if (system->createSound(full.c_str(), FMOD_DEFAULT, nullptr, &v.sound) != FMOD_OK) {
+            v.sound = nullptr;
+            log::warn("GDFWR: the ring sound could not be loaded by FMOD: the game's playEffect is used instead");
+        }
+    }
+    if (!v.sound) return false;
+    auto*& slot = v.channels[v.next];
+    v.next = (v.next + 1) % kRingVoices;
+    if (slot) slot->stop();
+    slot = nullptr;
+    // no channel group = the master group, so the mute of an analysis still applies. Started paused, so that nothing is heard before it is set up.
+    if (system->playSound(v.sound, nullptr, true, &slot) != FMOD_OK || !slot) return false;
+    slot->setPriority(64);   // 0 is the most important, 128 the default: a burst of game effects does not push a ring out
+    slot->setPitch(speed);
+    slot->setVolume(volume * std::clamp(engine->m_sfxVolume, 0.f, 1.f));   // the game's SFX slider
+    slot->setPaused(false);
+    return true;
+}
+}  // namespace
 
 // [BINDING] Mod::getSavedValue<int>(key, default) / setSavedValue<int>(key, value): whole numbers only, the safest part of the saved-value API.
 int ringPitchPercent(gdfwr::ReplayBucket b) {
@@ -56,6 +113,7 @@ std::string ringSoundPath() {
     if (e2) nowSize = 0;
     if (!looked || chosen != seen || nowDate != date || nowSize != size) {
         looked = true;
+        s_soundRevision++;
         seen = chosen;
         date = nowDate;
         size = nowSize;
@@ -69,10 +127,11 @@ std::string ringSoundPath() {
 
 void playRingSoundAt(int pitchPercent, float volume) {
     const std::string path = ringSoundPath();
-    // [BINDING] FMODAudioEngine::playEffect(gd::string path, float speed, float pan, float volume): the second argument is the playback
-    // speed (1 = normal; it changes the pitch and the length together), the third the pan (0 = centre). If the real signature is another
-    // one, this line is the only one to change.
-    FMODAudioEngine::sharedEngine()->playEffect(path, gdfwr::pitchSpeed(pitchPercent), 0.f, std::clamp(volume, 0.f, 1.f));
+    // [BINDING] FMODAudioEngine::m_system / m_sfxVolume and the FMOD calls of playOwnVoice. playEffect is only the fallback. The speed (1 = normal)
+    // changes the pitch and the length together.
+    auto* engine = FMODAudioEngine::sharedEngine();
+    const float speed = gdfwr::pitchSpeed(pitchPercent), level = std::clamp(volume, 0.f, 1.f);
+    if (!playOwnVoice(engine, path, speed, level)) engine->playEffect(path, speed, 0.f, level);
 }
 
 void playRingSound(gdfwr::ReplayBucket b) {

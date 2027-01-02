@@ -9,6 +9,7 @@
 #include "core/Profiler.hpp"
 #include "ui/Font.hpp"
 #include "game/Bridge.hpp"
+#include "game/EndScreen.hpp"
 #include "game/Jobs.hpp"
 #include "game/Overlay.hpp"
 #include "game/Probe.hpp"
@@ -111,6 +112,7 @@ class $modify(GdfwrBaseLayer, GJBaseGameLayer) {
 class $modify(GdfwrPlayLayer, PlayLayer) {
     void setupHasCompleted() {
         G::safeDisarm();   // v0.5.9: a new level starts unmarked
+        G::forgetEndState();   // v0.5.15
         PlayLayer::setupHasCompleted();
         G::State::get().stepClock.clear();        // v0.5.1: nothing of another level's clock
         G::State::get().stepClock.clearMarks();
@@ -125,6 +127,7 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         auto& S = G::State::get();
         if (S.sim.active) { PlayLayer::resetLevel(); return; }
         S.levelDone = false;
+        G::endStateOnReset(this);   // v0.5.15: an end screen of the old attempt must not stay into the new one
         G::overlayClear();   // v0.5.12-alpha.1: the trails of an analysis do not outlive a restart
         int before = G::tickOf(this);
         if (S.replay.active) {
@@ -166,12 +169,40 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
         auto& S = G::State::get();
         if (S.sim.active) { S.sim.done = true; return; }
         S.levelDone = true;
+        G::noteEndStarted();
         PlayLayer::playEndAnimationToPos(position);
+    }
+
+    // v0.5.15: platformer levels end through their own function. Without this hook every analysis run that reached the end scheduled a real end screen.
+    void playPlatformerEndAnimationToPos(CCPoint position, bool instant) {
+        auto& S = G::State::get();
+        if (S.sim.active) { S.sim.done = true; return; }
+        S.levelDone = true;
+        G::noteEndStarted();
+        PlayLayer::playPlatformerEndAnimationToPos(position, instant);
+    }
+
+    // v0.5.15: the steps between levelComplete and the end screen. Never during an analysis run, never from a leftover of one, never a second end screen.
+    void showCompleteText() {
+        if (G::State::get().sim.active || G::isStaleEndCall(this)) return;
+        PlayLayer::showCompleteText();
+    }
+    void showCompleteEffect() {
+        if (G::State::get().sim.active || G::isStaleEndCall(this)) return;
+        PlayLayer::showCompleteEffect();
+    }
+    void showEndLayer() {
+        if (G::State::get().sim.active || G::isStaleEndCall(this) || G::hasEndScreen(this)) return;
+        PlayLayer::showEndLayer();
     }
 
     void levelComplete() {
         auto& S = G::State::get();
         if (S.sim.active) { S.sim.done = true; return; }  // verification: no end screen, nothing written to the save data
+        if (G::isStaleEndCall(this)) {   // v0.5.15: scheduled by a run of an analysis, arriving in the player's attempt
+            log::info("GDFWR: a levelComplete left over from the analysis was ignored");
+            return;
+        }
         S.levelDone = true;
         if (S.replay.active) G::stopReplay("Replay finished.", gdfwr::TraceEnd::Completed);
         else G::dropReplayHud();
@@ -257,6 +288,7 @@ class $modify(GdfwrPlayLayer, PlayLayer) {
             S.resumable.reset();   // v0.3.6: the level is left: a stopped recording of it cannot be continued any more
         }
         G::safeQuitting();   // v0.5.9: still blocking while the game leaves the level
+        G::forgetEndState();   // v0.5.15
         PlayLayer::onQuit();
         G::safeDisarm();
     }
@@ -270,10 +302,17 @@ class $modify(GdfwrPause, PauseLayer) {
         if (auto* btn = this->getChildByIDRecursive(std::string("gdfwr-button"_spr))) btn->setVisible(!m_uiHidden);
     }
 
+    // v0.5.15: Node IDs puts the side menus inside "main-layer", not directly on PauseLayer, so asking PauseLayer alone found nothing.
+    CCNode* sideMenu(char const* id) {
+        if (auto* menu = this->getChildByID(id)) return menu;
+        if (auto* layer = this->getChildByID("main-layer")) return layer->getChildByID(id);
+        return nullptr;
+    }
+
     void customSetup() {
         PauseLayer::customSetup();
         G::overlayClear();   // v0.4.12: the pause screen takes the trails away, so that the level can always be left (they are also in _trails.svg)
-        // A round button on the LEFT side of the pause screen: v0.4.4 the "frame" button of the texture set; "FW" on the game's own green circle
+        // A round button in the game's LEFT column: v0.4.4 the "frame" button of the texture set; "FW" on the game's own green circle
         // when that picture cannot be loaded.
         CCNode* sprite = nullptr;
         if (gdfwr::ui::skin::available("btn_frame")) {
@@ -285,14 +324,15 @@ class $modify(GdfwrPause, PauseLayer) {
         }
         auto btn = CCMenuItemSpriteExtra::create(sprite, this, menu_selector(GdfwrPause::onGdfwr));
         btn->setID("gdfwr-button"_spr);
-        if (auto* menu = this->getChildByID("left-button-menu")) {   // the game's own left column: the layout places it
+        auto* menu = this->sideMenu("left-button-menu");
+        if (!menu) menu = this->sideMenu("right-button-menu");
+        if (menu) {                // the column's layout places it next to the other buttons
             menu->addChild(btn);
             menu->updateLayout();
-        } else {                                                     // no such menu in this build: our own, at the left edge
-            auto win = CCDirector::get()->getWinSize();
+        } else {                   // no Node IDs menus at all: our own, in the bottom left corner, away from the columns
             auto m = CCMenu::create();
             m->setID("gdfwr-menu"_spr);
-            m->setPosition({38.f, win.height * 0.5f});
+            m->setPosition({30.f, 30.f});
             m->addChild(btn);
             this->addChild(m);
         }

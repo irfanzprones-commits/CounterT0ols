@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <ctime>
 
+#include "EndScreen.hpp"
 #include "Hidden.hpp"
 #include "Overlay.hpp"
 #include "Probe.hpp"
@@ -56,9 +57,11 @@ void GameLock::release(bool resetLevel) {
     m_held = false;
     auto& S = State::get();
     if (resetLevel && PlayLayer::get() == m_pl) {
+        endStateOnJobRelease(m_pl);          // v0.5.15: end calls that the runs scheduled are cancelled before the restart
         m_pl->removeAllCheckpoints();
         S.sim.restoring = true;               // v0.5.12-alpha.1: the player sees this restart: its effects run as usual
         resetLevelNoAttempt(m_pl, true);      // v0.4.6: the restart that shows the level again is not an attempt either (the level's "Attempt N" text reads N as before)
+        endStateOnReset(m_pl);               // v0.5.15: the reset hook is skipped while sim.active, so this is done here
         if (m_pl->m_isPracticeMode != m_prevPractice) m_pl->togglePracticeMode(m_prevPractice);
         safeDisarm();   // v0.5.9: the level was restarted from the start: the next attempt is the player's own. (Without a restart the mark stays.)
     }

@@ -50,6 +50,8 @@ public:
     template <class F> void unschedule(F) {}
     void addChild(CCNode*, int = 0) {}
     void removeFromParent() {}
+    void runAction(CCAction*) {}
+    void stopAllActions() {}
     float m_px = 0, m_py = 0, m_scale = 1.f; // stored so that tests/verify_sim_test.cpp can build a fake game
     void setPosition(CCPoint p) { m_px = p.x; m_py = p.y; }
     void setPositionX(float v) { m_px = v; }
@@ -95,6 +97,12 @@ public:
     static CCNode* create() { return new CCNode; }
 };
 class CCLayer : public CCNode {};
+using SEL_CallFunc = void (CCObject::*)();
+#define callfunc_selector(f) (reinterpret_cast<cocos2d::SEL_CallFunc>(&f))
+class CCDelayTime : public CCAction { public: static CCDelayTime* create(float) { return new CCDelayTime; } };
+class CCCallFunc : public CCAction { public: static CCCallFunc* create(CCObject*, SEL_CallFunc) { return new CCCallFunc; } };
+class CCSequence : public CCAction { public: static CCSequence* create(CCAction*, ...) { return new CCSequence; } };
+class CCFileUtils { public: static CCFileUtils* sharedFileUtils() { static CCFileUtils f; return &f; } std::string fullPathForFilename(char const* p, bool) { return p; } };
 class CCLayerColor : public CCLayer { public: static CCLayerColor* create(ccColor4B, float, float) { return new CCLayerColor; } };
 class CCSprite : public CCNode { public: static CCSprite* create(char const* = nullptr) { return new CCSprite; } void setColor(ccColor3B) {} void setOpacity(uint8_t) {} void setScaleX(float) {} void setScaleY(float) {} };
 class CCSpriteBatchNode : public CCNode {};
@@ -343,6 +351,7 @@ public:
     FMOD::System* m_system = &stubSystem;
     int stubStops = 0;
     void stopAllEffects() { stubStops++; }
+    float m_sfxVolume = 1.f;
 };
 struct SeedValueRSV { int v = 0; int value() const { return v; } SeedValueRSV& operator=(int x) { v = x; return *this; } };   // v0.4.6: holds a value (the attempt counters are written back)
 struct GJGameLevel {
@@ -483,6 +492,7 @@ public:
 #endif
     void update(float) override {}             // 2.2091 GJBaseGameLayer::update
 };
+class EndLevelLayer : public cocos2d::CCLayer { public: bool m_exiting = false; };
 class PlayLayer : public GJBaseGameLayer {
 public:
     static PlayLayer*& current() { static PlayLayer* p = nullptr; return p; }   // tests/verify_sim_test.cpp sets this
@@ -519,6 +529,10 @@ public:
     GameObject* m_anticheatSpike = nullptr;    // OPTIONAL binding: Bridge.cpp isAnticheatSpike compiles with and without it (see tests/verify_sim.sh)
     virtual void startGame() {}
     void playEndAnimationToPos(cocos2d::CCPoint) {}
+    void playPlatformerEndAnimationToPos(cocos2d::CCPoint, bool) {}
+    void showCompleteText() {}
+    void showCompleteEffect() {}
+    void showEndLayer() {}
     virtual void togglePracticeMode(bool on) { m_isPracticeMode = on; }   // v0.3.7: virtual so that a fake game can react to the mode
     virtual CheckpointObject* createCheckpoint() { return nullptr; }
     virtual void loadFromCheckpoint(CheckpointObject*) {}

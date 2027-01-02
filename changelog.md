@@ -1,3 +1,9 @@
+# 0.5.15 - one end screen, ring sound on its own channels, pause button placement
+**Not run in Geometry Dash** (glue syntax check against stubs).
+- **Stacked end screens.** Runs of an analysis could leave end calls behind that fired in the next attempt (platformer levels had no hook at all). They are cancelled when the level is handed back and ignored if they still arrive; a second end screen is never made.
+- **Ring sound.** Played through the mod's own FMOD sound with up to 16 voices instead of `playEffect`.
+- **Pause button.** Node IDs keeps the side menus inside `main-layer`; the button now goes into `left-button-menu` there instead of a separate menu on top of it.
+
 # 0.5.14-alpha.1 - tap headlines are the effective window; checkpoints restored directly
 **Not run in Geometry Dash** (Geode-free suites, fake game, glue syntax check against stubs). No speed-up was measured.
 - **Tap and orb presses** (cube, ball, UFO, spider, swing; dash orbs excepted) now show the EFFECTIVE window as the headline: number, ring colour and difficulty weight. The raw width is written beside it ("raw 3", CSV `raw_ticks`). Everything else keeps the raw headline.
